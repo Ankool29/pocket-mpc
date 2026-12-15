@@ -47,6 +47,11 @@ struct BruitAigu {
 };
 }  // namespace
 
+std::shared_ptr<Echantillon> sonClic(bool fort) {
+    float f = fort ? 1600.f : 1000.f;
+    return fabriquer(0.03f, [f](float t) { return std::sin(DEUX_PI * f * t) * std::exp(-t * 150.f); });
+}
+
 std::shared_ptr<Echantillon> sonKit(int indice) {
     float phase = 0.f, phase2 = 0.f;
     BruitAigu aigu;

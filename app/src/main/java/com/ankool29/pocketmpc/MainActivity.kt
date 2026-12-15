@@ -38,6 +38,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         projet.enregistrer()
+        Moteur.arreterLecture()
+        Moteur.definirEnregistrement(false)
         Moteur.arreter()
         super.onStop()
     }

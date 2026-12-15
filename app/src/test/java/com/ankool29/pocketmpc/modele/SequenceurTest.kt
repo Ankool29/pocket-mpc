@@ -1,0 +1,57 @@
+package com.ankool29.pocketmpc.modele
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class SequenceurTest {
+    @Test
+    fun quantification() {
+        assertEquals(24L, Quantif.quantifier(23, 24, 50))
+        assertEquals(24L, Quantif.quantifier(35, 24, 50))
+        assertEquals(48L, Quantif.quantifier(37, 24, 50))
+        assertEquals(40L, Quantif.quantifier(40, 0, 50))
+        assertEquals(32L, Quantif.quantifier(40, 32, 50))
+        assertEquals(31L, Quantif.quantifier(25, 24, 66)) // contretemps décalé par le swing
+        assertEquals(48L, Quantif.quantifier(50, 24, 66)) // temps fort non décalé
+    }
+
+    @Test
+    fun frappeEnDirect() {
+        val s = Sequenceur() // 2 mesures = 768 ticks, grille 1/16
+        assertEquals(Note(0, 1, 1f, 0, -1), s.ajouterFrappe(10, 3, 1, 1f))
+        assertEquals(Note(24, 2, 1f, 0, 3), s.ajouterFrappe(20, 3, 2, 1f)) // en avance : pas rejouée à ce tour
+        assertEquals(Note(0, 3, 1f, 0, 4), s.ajouterFrappe(760, 3, 3, 1f)) // fin de boucle -> début du tour suivant
+        assertEquals(Note(24, 4, 1f, 0, -1), s.ajouterFrappe(30, 0, 4, 1f, decalage = 10)) // latence retranchée
+    }
+
+    @Test
+    fun dureeAuRelachement() {
+        val s = Sequenceur()
+        val n = s.ajouterFrappe(0, 0, 1, 1f)
+        s.relacher(48, 0, 1)
+        assertEquals(48, n.longueur)
+    }
+
+    @Test
+    fun pasAPas() {
+        val s = Sequenceur().apply { swing = 66 }
+        assertTrue(s.basculerPas(5, 1))
+        assertEquals(31, s.notes.single().tick)
+        assertTrue(s.pasActif(5, 1))
+        assertFalse(s.pasActif(5, 0))
+        assertFalse(s.pasActif(5, 2))
+        assertFalse(s.basculerPas(5, 1))
+        assertTrue(s.notes.isEmpty())
+    }
+
+    @Test
+    fun quantifierTout() {
+        val s = Sequenceur()
+        s.notes.add(Note(23, 0, 1f))
+        s.notes.add(Note(766, 0, 1f))
+        s.quantifierTout()
+        assertEquals(listOf(24, 0), s.notes.map { it.tick })
+    }
+}

@@ -33,4 +33,16 @@ object Moteur {
     external fun duree(pad: Int): Float
     external fun apercu(pad: Int, n: Int): FloatArray
     external fun enveloppe(pad: Int, n: Int): FloatArray
+
+    // Séquenceur
+    external fun publierSequence(ticks: IntArray, pads: IntArray, velocites: FloatArray, longueurs: IntArray, sauts: LongArray, longueur: Int)
+    external fun demarrerLecture(decompte: Boolean)
+    external fun arreterLecture()
+    external fun definirTempo(bpm: Float)
+    external fun definirEnregistrement(actif: Boolean)
+    external fun definirMetronome(actif: Boolean)
+    /** [tick dans la boucle (négatif pendant le décompte), tour, lecture 0/1] */
+    external fun position(): LongArray
+    /** Quadruplets (tick, pad, vélocité x 1000 ou -1000 au relâchement, tour) */
+    external fun lireEnregistrements(): LongArray
 }

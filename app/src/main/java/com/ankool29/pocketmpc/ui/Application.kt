@@ -7,6 +7,10 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.runtime.mutableLongStateOf
+import com.ankool29.pocketmpc.modele.Quantif
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -71,6 +75,9 @@ class EtatUi {
     var fullLevel by mutableStateOf(false)
     var onglet by mutableIntStateOf(0)
     val allumes = mutableStateListOf(*Array(16) { false })
+    var lecture by mutableStateOf(false)
+    var enregistrement by mutableStateOf(false)
+    var tick by mutableLongStateOf(0L)
 }
 
 private val Orange = Color(0xFFFF7A1A)
@@ -81,22 +88,181 @@ private const val LETTRES = "ABCD"
 @Composable
 fun Application(projet: Projet) {
     val etat = remember { EtatUi() }
+    // Suit la tête de lecture et récupère les frappes enregistrées.
+    LaunchedEffect(Unit) {
+        while (true) {
+            val pos = Moteur.position()
+            etat.tick = pos[0]
+            etat.lecture = pos[2] == 1L
+            val frappes = Moteur.lireEnregistrements()
+            if (frappes.isNotEmpty()) {
+                val latence = Moteur.latenceMs().coerceAtLeast(0f)
+                val decalage = (latence * projet.sequence.bpm * Quantif.PPQN / 60000f).roundToInt()
+                projet.integrerEnregistrements(frappes, decalage)
+            }
+            delay(25)
+        }
+    }
     Column(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp)) {
         EnTete(etat)
+        Spacer(Modifier.height(8.dp))
+        Transport(projet, etat)
         Spacer(Modifier.height(8.dp))
         BarreBanques(etat)
         Spacer(Modifier.height(8.dp))
         TabRow(selectedTabIndex = etat.onglet, containerColor = Color.Transparent) {
-            listOf("Pads", "Édition", "Chop").forEachIndexed { i, t ->
+            listOf("Pads", "Séq.", "Édition", "Chop").forEachIndexed { i, t ->
                 Tab(selected = etat.onglet == i, onClick = { etat.onglet = i }, text = { Text(t) })
             }
         }
         Spacer(Modifier.height(12.dp))
         when (etat.onglet) {
             0 -> EcranPads(projet, etat)
-            1 -> EcranEdition(projet, etat)
+            1 -> EcranSequence(projet, etat)
+            2 -> EcranEdition(projet, etat)
             else -> EcranChop(projet, etat)
         }
+    }
+}
+
+// ---------- Transport ----------
+
+private val Rouge = Color(0xFFE53935)
+
+@Composable
+private fun Transport(projet: Projet, etat: EtatUi) {
+    projet.versionSeq // relit le tempo à chaque modification
+    val s = projet.sequence
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(
+            onClick = {
+                val rec = !etat.enregistrement
+                etat.enregistrement = rec
+                Moteur.definirEnregistrement(rec)
+                if (rec) {
+                    projet.memoriserPourAnnuler()
+                    if (!etat.lecture) {
+                        Moteur.demarrerLecture(s.decompte)
+                        etat.lecture = true
+                    }
+                }
+            },
+            colors = ButtonDefaults.buttonColors(containerColor = if (etat.enregistrement) Rouge else FondPad, contentColor = Color.White),
+        ) { Text("● REC") }
+        Button(
+            onClick = {
+                if (etat.lecture) {
+                    Moteur.arreterLecture()
+                    etat.lecture = false
+                    etat.enregistrement = false
+                    Moteur.definirEnregistrement(false)
+                } else {
+                    Moteur.demarrerLecture(false)
+                    etat.lecture = true
+                }
+            },
+            colors = ButtonDefaults.buttonColors(containerColor = if (etat.lecture) Orange else FondPad, contentColor = if (etat.lecture) Color.Black else Color.White),
+        ) { Text(if (etat.lecture) "■ STOP" else "▶ PLAY") }
+        val t = etat.tick
+        Text(
+            when {
+                !etat.lecture -> "1.1"
+                t < 0 -> "Décompte"
+                else -> "${t / Quantif.TICKS_MESURE + 1}.${t % Quantif.TICKS_MESURE / Quantif.PPQN + 1}"
+            },
+            fontWeight = FontWeight.Bold, fontSize = 18.sp,
+            color = if (etat.enregistrement) Rouge else Color.White,
+        )
+        Spacer(Modifier.weight(1f))
+        Text("${s.bpm.roundToInt()} BPM", color = Color.Gray, fontSize = 13.sp)
+    }
+}
+
+// ---------- Séquence ----------
+
+@Composable
+private fun EcranSequence(projet: Projet, etat: EtatUi) {
+    projet.versionSeq // relit la séquence à chaque modification
+    val s = projet.sequence
+    val pad = etat.padChoisi
+    var page by remember { mutableIntStateOf(0) }
+    if (page >= s.mesures) page = 0
+    val taps = remember { mutableListOf<Long>() }
+
+    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Tempo", Modifier.weight(1f))
+            OutlinedButton(
+                onClick = { projet.modifierSequence { bpm = (bpm - 1).coerceAtLeast(40f) } },
+                contentPadding = PaddingValues(0.dp), modifier = Modifier.width(44.dp),
+            ) { Text("−") }
+            Text("${s.bpm.roundToInt()} BPM", fontWeight = FontWeight.Bold)
+            OutlinedButton(
+                onClick = { projet.modifierSequence { bpm = (bpm + 1).coerceAtMost(240f) } },
+                contentPadding = PaddingValues(0.dp), modifier = Modifier.width(44.dp),
+            ) { Text("+") }
+            Button(onClick = {
+                val maintenant = System.nanoTime()
+                if (taps.isNotEmpty() && maintenant - taps.last() > 2_000_000_000L) taps.clear()
+                taps.add(maintenant)
+                if (taps.size > 5) taps.removeAt(0)
+                if (taps.size >= 2) {
+                    val ecart = (taps.last() - taps.first()) / (taps.size - 1) / 1e9
+                    projet.modifierSequence { bpm = (60.0 / ecart).toFloat().coerceIn(40f, 240f).roundToInt().toFloat() }
+                }
+            }) { Text("Tap") }
+        }
+        Slider(value = s.bpm, onValueChange = { v -> projet.modifierSequence { bpm = v.roundToInt().toFloat() } }, valueRange = 40f..240f)
+
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Mesures")
+            for (m in listOf(1, 2, 4, 8)) FilterChip(selected = s.mesures == m, onClick = { projet.modifierSequence { mesures = m } }, label = { Text("$m") })
+        }
+        Text("Timing Correct (quantification)")
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            for ((g, nom) in Quantif.GRILLES) FilterChip(selected = s.grille == g, onClick = { projet.modifierSequence { grille = g } }, label = { Text(nom) })
+        }
+        Curseur("Swing", s.swing.toFloat(), 50f..75f, "${s.swing} %", pas = 24) { v -> projet.modifierSequence { swing = v.roundToInt() } }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FilterChip(selected = s.metronome, onClick = { projet.modifierSequence { metronome = !metronome } }, label = { Text("Métronome") })
+            FilterChip(selected = s.decompte, onClick = { projet.modifierSequence { decompte = !decompte } }, label = { Text("Décompte avant REC") })
+        }
+
+        Spacer(Modifier.height(4.dp))
+        Text("Pas à pas : pad ${Projet.nomPad(pad)} (${projet.pads[pad].nom.ifBlank { "vide" }})", fontWeight = FontWeight.Bold)
+        if (s.mesures > 1) {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                for (m in 0 until s.mesures) FilterChip(selected = page == m, onClick = { page = m }, label = { Text("Mesure ${m + 1}") })
+            }
+        }
+        val pasCourant = if (etat.lecture && etat.tick >= 0) (etat.tick / Quantif.PAS).toInt() - page * 16 else -1
+        for (ligne in 0 until 2) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                for (i in 0 until 8) {
+                    val k = ligne * 8 + i
+                    val pas = page * 16 + k
+                    val actif = s.pasActif(pad, pas)
+                    val forme = RoundedCornerShape(6.dp)
+                    Box(
+                        Modifier.weight(1f).aspectRatio(0.8f).clip(forme)
+                            .background(if (actif) Orange else if (k % 4 == 0) Color(0xFF3A3C43) else FondPad)
+                            .border(2.dp, if (k == pasCourant) Color.White else Color.Transparent, forme)
+                            .clickable { if (projet.basculerPas(pad, pas)) Moteur.jouer(pad, 0.8f) },
+                        contentAlignment = Alignment.Center,
+                    ) { Text("${k + 1}", fontSize = 11.sp, color = if (actif) Color.Black else Color.Gray) }
+                }
+            }
+        }
+        Text("Tape une case pour ajouter ou retirer un coup. Pour changer de pad, frappe-le dans l'onglet Pads.", color = Color.Gray, fontSize = 12.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { projet.modifierSequence(memoriser = true) { quantifierTout() } }) { Text("Quantifier tout") }
+            OutlinedButton(onClick = { projet.annuler() }, enabled = projet.peutAnnuler) { Text("Annuler") }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { projet.modifierSequence(memoriser = true) { effacerPad(pad) } }) { Text("Effacer ${Projet.nomPad(pad)}") }
+            TextButton(onClick = { projet.modifierSequence(memoriser = true) { effacerTout() } }) { Text("Tout effacer") }
+        }
+        Text("${s.notes.size} coups dans la séquence.", color = Color.Gray, fontSize = 12.sp)
     }
 }
 
@@ -414,7 +580,7 @@ private fun EcranChop(projet: Projet, etat: EtatUi) {
             onClick = {
                 projet.decouperVers(pad, tranches, banqueCible)
                 etat.banque = banqueCible
-                etat.onglet = 0
+                etat.onglet = 0 // retour aux pads
             },
             modifier = Modifier.fillMaxWidth(),
         ) { Text("Créer ${tranches.size} pads dans la banque ${LETTRES[banqueCible]}") }

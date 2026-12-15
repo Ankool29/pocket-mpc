@@ -50,6 +50,63 @@ class Projet(private val ctx: Context) {
         private fun defaut(param: Int) = if (param == Moteur.FIN || param == Moteur.VOLUME) 1.0 else 0.0
     }
 
+    // ---------- Séquence ----------
+
+    val sequence = Sequenceur()
+    var versionSeq by mutableIntStateOf(0)
+        private set
+    var peutAnnuler by mutableStateOf(false)
+        private set
+    private var annulation: List<Note>? = null
+
+    /** Envoie la séquence et ses réglages au moteur audio. */
+    fun publier() {
+        val s = sequence
+        val ns = s.notes.filter { it.tick < s.longueur }
+        Moteur.publierSequence(
+            IntArray(ns.size) { ns[it].tick }, IntArray(ns.size) { ns[it].pad },
+            FloatArray(ns.size) { ns[it].velocite }, IntArray(ns.size) { ns[it].longueur },
+            LongArray(ns.size) { ns[it].sauterTour }, s.longueur,
+        )
+        Moteur.definirTempo(s.bpm)
+        Moteur.definirMetronome(s.metronome)
+        versionSeq++
+    }
+
+    fun modifierSequence(memoriser: Boolean = false, action: Sequenceur.() -> Unit) {
+        if (memoriser) memoriserPourAnnuler()
+        sequence.action()
+        publier()
+    }
+
+    fun memoriserPourAnnuler() {
+        annulation = sequence.notes.map { it.copy() }
+        peutAnnuler = true
+    }
+
+    fun annuler() {
+        val a = annulation ?: return
+        sequence.notes.clear()
+        sequence.notes.addAll(a)
+        annulation = null
+        peutAnnuler = false
+        publier()
+    }
+
+    fun basculerPas(pad: Int, pas: Int): Boolean = sequence.basculerPas(pad, pas).also { publier() }
+
+    /** Intègre les frappes enregistrées par le moteur (voir Moteur.lireEnregistrements). */
+    fun integrerEnregistrements(f: LongArray, decalage: Int) {
+        for (i in f.indices step 4) {
+            val tick = f[i].toInt()
+            val pad = f[i + 1].toInt()
+            val tour = f[i + 3]
+            if (f[i + 2] < 0) sequence.relacher(tick, tour, pad, decalage)
+            else sequence.ajouterFrappe(tick, tour, pad, f[i + 2] / 1000f, decalage)
+        }
+        publier()
+    }
+
     suspend fun ouvrir() = withContext(Dispatchers.IO) {
         try {
             if (fichier.exists()) restaurer(JSONObject(fichier.readText())) else kitUsine()
@@ -58,6 +115,7 @@ class Projet(private val ctx: Context) {
         }
         pret = true
         version++
+        publier()
     }
 
     private fun kitUsine() {
@@ -112,7 +170,12 @@ class Projet(private val ctx: Context) {
             for ((cle, param) in PARAMS) o.put(cle, Moteur.lire(p, param).toDouble())
             tab.put(o)
         }
-        fichier.writeText(JSONObject().put("version", 1).put("pads", tab).toString())
+        val s = sequence
+        val notes = JSONArray()
+        for (n in s.notes) notes.put(JSONArray().put(n.tick).put(n.pad).put(n.velocite.toDouble()).put(n.longueur))
+        val seq = JSONObject().put("bpm", s.bpm.toDouble()).put("mesures", s.mesures).put("grille", s.grille)
+            .put("swing", s.swing).put("metronome", s.metronome).put("decompte", s.decompte).put("notes", notes)
+        fichier.writeText(JSONObject().put("version", 2).put("pads", tab).put("sequence", seq).toString())
         val utilises = pads.mapNotNull { it.source }.filter { it.startsWith("fichier:") }.map { it.split(":")[1] }.toSet()
         dossierSons.listFiles()?.forEach { if (it.name !in utilises) it.delete() }
     }
@@ -134,6 +197,20 @@ class Projet(private val ctx: Context) {
             pads[p].nom = o.optString("nom")
             pads[p].source = source
             for ((cle, param) in PARAMS) Moteur.regler(p, param, o.optDouble(cle, defaut(param)).toFloat())
+        }
+        json.optJSONObject("sequence")?.let { js ->
+            val s = sequence
+            s.bpm = js.optDouble("bpm", 120.0).toFloat()
+            s.mesures = js.optInt("mesures", 2)
+            s.grille = js.optInt("grille", 24)
+            s.swing = js.optInt("swing", 50)
+            s.metronome = js.optBoolean("metronome", true)
+            s.decompte = js.optBoolean("decompte", false)
+            val n = js.optJSONArray("notes") ?: return@let
+            for (i in 0 until n.length()) {
+                val a = n.getJSONArray(i)
+                s.notes.add(Note(a.getInt(0), a.getInt(1), a.getDouble(2).toFloat(), a.getInt(3)))
+            }
         }
     }
 

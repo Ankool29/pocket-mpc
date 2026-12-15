@@ -1,6 +1,7 @@
-// Moteur audio de Pocket MPC : 64 pads (4 banques x 16), 32 voix.
+// Moteur audio de Pocket MPC : 64 pads (4 banques x 16), 32 voix, séquenceur.
 // Le fil d'interface envoie des événements ; le fil audio (Oboe) les lit sans verrou.
 #pragma once
+#include <algorithm>
 #include <atomic>
 #include <cstdint>
 #include <memory>
@@ -11,6 +12,8 @@ namespace pm {
 
 constexpr int NB_PADS = 64;
 constexpr int NB_VOIX = 32;
+constexpr int PPQN = 96;                 // ticks par noire
+constexpr int TICKS_MESURE = 4 * PPQN;   // mesure en 4/4
 
 // Son immuable une fois publié : stéréo entrelacée G D G D...
 struct Echantillon {
@@ -19,21 +22,43 @@ struct Echantillon {
     float frequence = 48000.f;
 };
 
+// Séquence immuable une fois publiée, notes triées par tick.
+struct NoteSeq {
+    int32_t tick;
+    int32_t pad;
+    float velocite;
+    int32_t longueur;     // en ticks (utile en mode Note-on)
+    int64_t sauterTour;   // tour où la note ne doit pas rejouer (elle vient d'être enregistrée)
+};
+struct Sequence {
+    std::vector<NoteSeq> notes;
+    int32_t longueur = 2 * TICKS_MESURE;
+};
+
 enum Param { DEBUT = 0, FIN, VOLUME, PAN, ACCORD, MODE, NB_PARAMS };
-enum TypeEvt { JOUER = 0, RELACHER, COUPER_PAD, TOUT_COUPER };
+enum TypeEvt { JOUER = 0, RELACHER, COUPER_PAD, TOUT_COUPER, DEMARRER, ARRETER };
 
 struct Evenement {
     int type;
     int pad;
-    float valeur;  // vélocité 0..1
+    float valeur;  // vélocité 0..1 (ou décompte pour DEMARRER)
     float debut;   // < 0 : réglage du pad
     float fin;
 };
 
-// File à un producteur (protégé par verrou) et un consommateur (fil audio).
-class FileEvenements {
+// Frappe enregistrée par le fil audio, lue par l'interface. Vélocité < 0 : relâchement.
+struct Frappe {
+    int32_t tick;
+    int32_t pad;
+    float velocite;
+    int64_t tour;
+};
+
+// File à un producteur et un consommateur, sans verrou.
+template <typename T, int TAILLE>
+class FileSPSC {
 public:
-    bool pousser(const Evenement& e) {
+    bool pousser(const T& e) {
         int t = tete.load(std::memory_order_relaxed);
         int n = (t + 1) % TAILLE;
         if (n == queue.load(std::memory_order_acquire)) return false;
@@ -41,7 +66,7 @@ public:
         tete.store(n, std::memory_order_release);
         return true;
     }
-    bool tirer(Evenement& e) {
+    bool tirer(T& e) {
         int q = queue.load(std::memory_order_relaxed);
         if (q == tete.load(std::memory_order_acquire)) return false;
         e = tampon[q];
@@ -49,14 +74,13 @@ public:
         return true;
     }
 private:
-    static constexpr int TAILLE = 1024;
-    Evenement tampon[TAILLE];
+    T tampon[TAILLE];
     std::atomic<int> tete{0}, queue{0};
 };
 
 struct Voix {
     bool active = false;
-    int pad = -1;
+    int pad = -1;  // -1 : métronome
     const Echantillon* ech = nullptr;
     double pos = 0, pas = 1, fin = 0;
     float gG = 0, gD = 0;
@@ -68,7 +92,7 @@ struct Voix {
 class Moteur {
 public:
     Moteur();
-    // Fil d'interface
+    // --- Fil d'interface : sons ---
     void jouer(int pad, float velocite, float debut = -1.f, float fin = -1.f);
     void relacher(int pad);
     void toutCouper();
@@ -77,29 +101,62 @@ public:
     void regler(int pad, int param, float valeur);
     float lire(int pad, int param) const;
     std::shared_ptr<Echantillon> echantillon(int pad);
-    // Fil audio
+    // --- Fil d'interface : séquenceur ---
+    void publierSequence(std::shared_ptr<Sequence> s);
+    void demarrerLecture(bool decompte);
+    void arreterLecture();
+    void definirTempo(float bpm) { tempo.store(std::clamp(bpm, 20.f, 300.f)); }
+    void definirEnregistrement(bool v) { enregistrement.store(v); }
+    void definirMetronome(bool v) { metronome.store(v); }
+    int64_t positionTick() const { return tickAffiche.load(); }
+    int64_t positionTour() const { return tourAffiche.load(); }
+    bool enLecture() const { return lectureAffichee.load(); }
+    bool lireFrappe(Frappe& f) { return frappes.tirer(f); }
+    // --- Fil audio ---
     void rendre(float* sortie, int images, float frequenceSortie);
 
 private:
     static bool valide(int pad) { return pad >= 0 && pad < NB_PADS; }
+    void pousser(const Evenement& e);
     void remplacer(int pad, std::shared_ptr<Echantillon> e);
-    void demarrerVoix(const Evenement& e, float fs);
+    void retirer(std::shared_ptr<const void> p);
     void nettoyer();
+    void traiterEvenements(float fs);
+    void lancerVoix(const Echantillon* ech, int pad, float vol, float pan, float accord, float deb, float fin, float fs);
+    void demarrerVoix(const Evenement& e, float fs);
+    void relacherPad(int pad, float fs, float duree);
+    void mixer(float* out, int n);
+    void tick(int64_t t, float fs);
 
-    struct Retraite { std::shared_ptr<Echantillon> e; uint64_t epoque; };
+    struct Retraite { std::shared_ptr<const void> p; uint64_t epoque; };
 
     std::atomic<const Echantillon*> actifs[NB_PADS];
     std::atomic<float> params[NB_PADS][NB_PARAMS];
     std::shared_ptr<Echantillon> proprietaires[NB_PADS];
+    std::shared_ptr<Sequence> proprioSequence;
+    std::atomic<const Sequence*> sequence{nullptr};
+    std::shared_ptr<Echantillon> clicFort, clicFaible;
     std::vector<Retraite> retraites;
     std::mutex verrou;
-    FileEvenements file;
+    FileSPSC<Evenement, 1024> file;
+    FileSPSC<Frappe, 1024> frappes;
     std::atomic<uint64_t> compteur{0};
+    std::atomic<float> tempo{120.f};
+    std::atomic<bool> enregistrement{false}, metronome{true};
+    std::atomic<int64_t> tickAffiche{0}, tourAffiche{0};
+    std::atomic<bool> lectureAffichee{false};
+
+    // Fil audio uniquement
     Voix voix[NB_VOIX];
     uint32_t horloge = 0;
+    bool lecture = false;
+    double posTicks = 0;
+    int64_t tour = 0, ticksAbs = 0;
+    int64_t relacheA[NB_PADS];
 };
 
-// Kit d'usine synthétisé (16 sons), voir kit.cpp
+// Sons synthétisés, voir kit.cpp
 std::shared_ptr<Echantillon> sonKit(int indice);
+std::shared_ptr<Echantillon> sonClic(bool fort);
 
 }  // namespace pm
