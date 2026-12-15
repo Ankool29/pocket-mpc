@@ -64,7 +64,8 @@ class Projet(private val ctx: Context) {
         val s = sequence
         val ns = s.notes.filter { it.tick < s.longueur }
         Moteur.publierSequence(
-            IntArray(ns.size) { ns[it].tick }, IntArray(ns.size) { ns[it].pad },
+            IntArray(ns.size) { Quantif.swinguer(ns[it].tick.toLong(), s.grille, s.swing).toInt() },
+            IntArray(ns.size) { ns[it].pad },
             FloatArray(ns.size) { ns[it].velocite }, IntArray(ns.size) { ns[it].longueur },
             LongArray(ns.size) { ns[it].sauterTour }, s.longueur,
         )

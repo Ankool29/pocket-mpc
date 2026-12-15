@@ -223,6 +223,11 @@ private fun EcranSequence(projet: Projet, etat: EtatUi) {
             for ((g, nom) in Quantif.GRILLES) FilterChip(selected = s.grille == g, onClick = { projet.modifierSequence { grille = g } }, label = { Text(nom) })
         }
         Curseur("Swing", s.swing.toFloat(), 50f..75f, "${s.swing} %", pas = 24) { v -> projet.modifierSequence { swing = v.roundToInt() } }
+        Text(
+            "Le swing retarde les contretemps en double croches (en croches si Timing Correct est en 1/8). " +
+                "Il s'applique en direct à toute la séquence.",
+            color = Color.Gray, fontSize = 12.sp,
+        )
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             FilterChip(selected = s.metronome, onClick = { projet.modifierSequence { metronome = !metronome } }, label = { Text("Métronome") })
             FilterChip(selected = s.decompte, onClick = { projet.modifierSequence { decompte = !decompte } }, label = { Text("Décompte avant REC") })

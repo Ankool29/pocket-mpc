@@ -13,8 +13,17 @@ class SequenceurTest {
         assertEquals(48L, Quantif.quantifier(37, 24, 50))
         assertEquals(40L, Quantif.quantifier(40, 0, 50))
         assertEquals(32L, Quantif.quantifier(40, 32, 50))
-        assertEquals(31L, Quantif.quantifier(25, 24, 66)) // contretemps décalé par le swing
-        assertEquals(48L, Quantif.quantifier(50, 24, 66)) // temps fort non décalé
+        assertEquals(48L, Quantif.quantifier(50, 24, 66))
+        // Frappe jouée « swinguée » (36 = contretemps à 75 %) : rangée sur le contretemps droit, pas sur le temps.
+        assertEquals(24L, Quantif.quantifier(36, 24, 75))
+    }
+
+    @Test
+    fun swingEnDirect() {
+        assertEquals(31L, Quantif.swinguer(24, 24, 66)) // contretemps de double croche retardé
+        assertEquals(48L, Quantif.swinguer(48, 24, 66)) // temps non décalé
+        assertEquals(24L, Quantif.swinguer(24, 24, 50)) // 50 % = droit
+        assertEquals(72L, Quantif.swinguer(48, 48, 75)) // en 1/8 : contretemps de croche
     }
 
     @Test
@@ -38,7 +47,7 @@ class SequenceurTest {
     fun pasAPas() {
         val s = Sequenceur().apply { swing = 66 }
         assertTrue(s.basculerPas(5, 1))
-        assertEquals(31, s.notes.single().tick)
+        assertEquals(24, s.notes.single().tick) // stockée droite, le swing s'applique à la lecture
         assertTrue(s.pasActif(5, 1))
         assertFalse(s.pasActif(5, 0))
         assertFalse(s.pasActif(5, 2))

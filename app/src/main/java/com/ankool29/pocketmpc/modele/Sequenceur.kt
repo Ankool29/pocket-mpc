@@ -1,5 +1,7 @@
 package com.ankool29.pocketmpc.modele
 
+import kotlin.math.abs
+
 /** Un coup dans la séquence. [sauterTour] : tour de boucle où la note ne doit pas rejouer (elle vient d'être jouée en direct). */
 data class Note(val tick: Int, val pad: Int, val velocite: Float, var longueur: Int = 0, val sauterTour: Long = -1)
 
@@ -9,14 +11,25 @@ object Quantif {
     const val PAS = PPQN / 4 // double croche
     val GRILLES = listOf(0 to "Off", 48 to "1/8", 32 to "1/8T", 24 to "1/16", 16 to "1/16T", 12 to "1/32")
 
-    /** Arrondit [pos] (en ticks) à la grille. [swing] 50..75 % retarde les contretemps des grilles 1/8 et 1/16, comme sur la MPC. */
-    fun quantifier(pos: Long, grille: Int, swing: Int): Long {
+    /** Unité du swing : la croche si Timing Correct est en 1/8, sinon la double croche. */
+    fun uniteSwing(grille: Int) = if (grille == 48) 48 else PAS
+
+    /**
+     * Position jouée d'une note stockée « droite » : le swing (50..75 %) retarde les contretemps
+     * de l'unité, comme sur la MPC. Appliqué en direct à la lecture, il ne modifie pas la séquence.
+     */
+    fun swinguer(pos: Long, grille: Int, swing: Int): Long {
+        val u = uniteSwing(grille).toLong()
+        if (swing <= 50 || Math.floorMod(pos, 2 * u) != u) return pos
+        return pos - u + 2 * u * swing / 100
+    }
+
+    /** Point de grille (droit) le plus proche de [pos], comparé aux positions jouées avec le swing. */
+    fun quantifier(pos: Long, grille: Int, swing: Int = 50): Long {
         if (grille <= 0) return pos
-        val idx = Math.floorDiv(pos + grille / 2, grille.toLong())
-        if (swing > 50 && (grille == 48 || grille == 24) && Math.floorMod(idx, 2L) == 1L) {
-            return (idx - 1) * grille + 2L * grille * swing / 100
-        }
-        return idx * grille
+        val g = grille.toLong()
+        val base = Math.floorDiv(pos, g)
+        return (base - 1..base + 2).map { it * g }.minBy { abs(swinguer(it, grille, swing) - pos) }
     }
 }
 
@@ -42,9 +55,10 @@ class Sequenceur {
         val tete = tour * l + tickBrut
         val reel = tete - decalage
         val q = Quantif.quantifier(reel, grille, swing)
+        val joue = Quantif.swinguer(q, grille, swing)
         // Si la note tombe plus loin que la tête de lecture, elle a déjà été entendue en direct :
         // on ne la rejoue pas à ce tour-là.
-        val note = Note(Math.floorMod(q, l).toInt(), pad, velocite, 0, if (q > tete) Math.floorDiv(q, l) else -1)
+        val note = Note(Math.floorMod(q, l).toInt(), pad, velocite, 0, if (joue > tete) Math.floorDiv(joue, l) else -1)
         notes.add(note)
         ouvertes[pad] = note to reel
         return note
@@ -56,7 +70,7 @@ class Sequenceur {
         note.longueur = maxOf(1L, tour * longueur + tickBrut - decalage - debut).toInt()
     }
 
-    fun tickDuPas(pas: Int): Int = Quantif.quantifier(pas.toLong() * Quantif.PAS, Quantif.PAS, swing).toInt()
+    fun tickDuPas(pas: Int): Int = pas * Quantif.PAS
 
     private fun dansLePas(note: Note, pad: Int, pas: Int): Boolean {
         val t = pas * Quantif.PAS
