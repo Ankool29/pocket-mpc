@@ -1,0 +1,423 @@
+package com.ankool29.pocketmpc.ui
+
+import android.view.HapticFeedbackConstants
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.ankool29.pocketmpc.audio.Moteur
+import com.ankool29.pocketmpc.modele.Decoupe
+import com.ankool29.pocketmpc.modele.Projet
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+class EtatUi {
+    var banque by mutableIntStateOf(0)
+    var padChoisi by mutableIntStateOf(0)
+    var fullLevel by mutableStateOf(false)
+    var onglet by mutableIntStateOf(0)
+    val allumes = mutableStateListOf(*Array(16) { false })
+}
+
+private val Orange = Color(0xFFFF7A1A)
+private val FondPad = Color(0xFF2A2C31)
+private val FondPadVide = Color(0xFF1C1D21)
+private const val LETTRES = "ABCD"
+
+@Composable
+fun Application(projet: Projet) {
+    val etat = remember { EtatUi() }
+    Column(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp)) {
+        EnTete(etat)
+        Spacer(Modifier.height(8.dp))
+        BarreBanques(etat)
+        Spacer(Modifier.height(8.dp))
+        TabRow(selectedTabIndex = etat.onglet, containerColor = Color.Transparent) {
+            listOf("Pads", "Édition", "Chop").forEachIndexed { i, t ->
+                Tab(selected = etat.onglet == i, onClick = { etat.onglet = i }, text = { Text(t) })
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        when (etat.onglet) {
+            0 -> EcranPads(projet, etat)
+            1 -> EcranEdition(projet, etat)
+            else -> EcranChop(projet, etat)
+        }
+    }
+}
+
+@Composable
+private fun EnTete(etat: EtatUi) {
+    var latence by remember { mutableFloatStateOf(-1f) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            latence = Moteur.latenceMs()
+            delay(2000)
+        }
+    }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text("POCKET MPC", color = Orange, fontWeight = FontWeight.Bold, fontSize = 20.sp)
+        Spacer(Modifier.weight(1f))
+        Text(if (latence >= 0) "Latence ${latence.roundToInt()} ms" else "Audio…", color = Color.Gray, fontSize = 12.sp)
+        Spacer(Modifier.width(8.dp))
+        FilterChip(selected = etat.fullLevel, onClick = { etat.fullLevel = !etat.fullLevel }, label = { Text("Full Level") })
+    }
+}
+
+@Composable
+private fun BarreBanques(etat: EtatUi) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("Banque", color = Color.Gray, fontSize = 13.sp)
+        for (b in 0 until 4) {
+            val choisi = etat.banque == b
+            Button(
+                onClick = { etat.banque = b },
+                modifier = Modifier.weight(1f),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (choisi) Orange else FondPad,
+                    contentColor = if (choisi) Color.Black else Color.White,
+                ),
+            ) { Text(LETTRES[b].toString(), fontWeight = FontWeight.Bold) }
+        }
+    }
+}
+
+// ---------- Pads ----------
+
+@Composable
+private fun EcranPads(projet: Projet, etat: EtatUi) {
+    Column {
+        GrillePads(projet, etat, Modifier.fillMaxWidth().aspectRatio(1f))
+        Spacer(Modifier.height(12.dp))
+        val p = etat.padChoisi
+        Text("Pad ${Projet.nomPad(p)} : ${projet.pads[p].nom.ifBlank { "vide" }}", color = Color.LightGray)
+        Text(
+            if (etat.fullLevel) "Full Level : chaque coup est joué à fond."
+            else "Vélocité : frappe le haut d'un pad pour un coup fort, le bas pour un coup doux.",
+            color = Color.Gray, fontSize = 12.sp,
+        )
+    }
+}
+
+/** Grille 4x4 multitouch. Comme sur la MPC, le pad 1 est en bas à gauche. */
+@Composable
+private fun GrillePads(projet: Projet, etat: EtatUi, modifier: Modifier) {
+    val vue = LocalView.current
+    val doigts = remember { HashMap<Long, Int>() }
+    Column(
+        modifier.pointerInput(Unit) {
+            awaitPointerEventScope {
+                while (true) {
+                    val ev = awaitPointerEvent()
+                    for (c in ev.changes) {
+                        if (c.pressed && !c.previousPressed) {
+                            val lw = size.width / 4f
+                            val lh = size.height / 4f
+                            val col = (c.position.x / lw).toInt().coerceIn(0, 3)
+                            val lig = (c.position.y / lh).toInt().coerceIn(0, 3)
+                            val local = (3 - lig) * 4 + col
+                            val pad = etat.banque * 16 + local
+                            val fy = ((c.position.y - lig * lh) / lh).coerceIn(0f, 1f)
+                            val vel = if (etat.fullLevel) 1f else 1f - 0.8f * fy
+                            Moteur.jouer(pad, vel) // le son part avant tout le reste
+                            doigts[c.id.value] = pad
+                            etat.allumes[local] = true
+                            etat.padChoisi = pad
+                            vue.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                            c.consume()
+                        } else if (!c.pressed && c.previousPressed) {
+                            doigts.remove(c.id.value)?.let { p ->
+                                Moteur.relacher(p)
+                                etat.allumes[p % 16] = false
+                            }
+                            c.consume()
+                        }
+                    }
+                }
+            }
+        },
+    ) {
+        for (lig in 0 until 4) {
+            Row(Modifier.weight(1f).fillMaxWidth()) {
+                for (col in 0 until 4) {
+                    val local = (3 - lig) * 4 + col
+                    val pad = etat.banque * 16 + local
+                    val info = projet.pads[pad]
+                    val allume = etat.allumes[local]
+                    val choisi = etat.padChoisi == pad
+                    val forme = RoundedCornerShape(10.dp)
+                    Box(
+                        Modifier.weight(1f).fillMaxHeight().padding(4.dp).clip(forme)
+                            .background(if (allume) Orange else if (info.source != null) FondPad else FondPadVide)
+                            .border(2.dp, if (choisi) Orange else Color.Transparent, forme)
+                            .padding(6.dp),
+                    ) {
+                        Text("${local + 1}", fontSize = 11.sp, color = if (allume) Color.Black else Color.Gray)
+                        Text(
+                            info.nom, fontSize = 11.sp, maxLines = 2,
+                            color = if (allume) Color.Black else Color.White,
+                            modifier = Modifier.align(Alignment.BottomStart),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ---------- Forme d'onde ----------
+
+@Composable
+private fun FormeOnde(pad: Int, version: Int, debut: Float, fin: Float, marqueurs: List<Float>, gestes: Modifier) {
+    val pics = remember(pad, version) { Moteur.apercu(pad, 300) }
+    Canvas(Modifier.fillMaxWidth().height(150.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFF1A1B1F)).then(gestes)) {
+        val n = pics.size / 2
+        if (n == 0) return@Canvas
+        val w = size.width
+        val h = size.height
+        val milieu = h / 2
+        val largeur = w / n
+        for (i in 0 until n) {
+            val x = i * largeur + largeur / 2
+            drawLine(Color(0xFF4FC3F7), Offset(x, milieu - pics[2 * i + 1] * milieu * 0.95f), Offset(x, milieu - pics[2 * i] * milieu * 0.95f + 1f), maxOf(1f, largeur * 0.8f))
+        }
+        drawRect(Color.Black.copy(alpha = 0.55f), Offset.Zero, Size(debut * w, h))
+        drawRect(Color.Black.copy(alpha = 0.55f), Offset(fin * w, 0f), Size((1f - fin) * w, h))
+        for (m in marqueurs) drawLine(Color(0xFFFFD54F), Offset(m * w, 0f), Offset(m * w, h), 3f)
+        drawLine(Color(0xFF66BB6A), Offset(debut * w, 0f), Offset(debut * w, h), 5f)
+        drawLine(Color(0xFFEF5350), Offset(fin * w, 0f), Offset(fin * w, h), 5f)
+    }
+}
+
+@Composable
+private fun Curseur(titre: String, valeur: Float, plage: ClosedFloatingPointRange<Float>, texte: String, pas: Int = 0, onChange: (Float) -> Unit) {
+    Column {
+        Row(Modifier.fillMaxWidth()) {
+            Text(titre)
+            Spacer(Modifier.weight(1f))
+            Text(texte, color = Color.Gray)
+        }
+        Slider(value = valeur, onValueChange = onChange, valueRange = plage, steps = pas)
+    }
+}
+
+// ---------- Édition ----------
+
+@Composable
+private fun EcranEdition(projet: Projet, etat: EtatUi) {
+    val pad = etat.padChoisi
+    val v = projet.version
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var chargement by remember { mutableStateOf(false) }
+    val lanceur = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            chargement = true
+            scope.launch {
+                try {
+                    projet.chargerFichier(pad, uri)
+                } catch (e: Exception) {
+                    Toast.makeText(ctx, "Impossible de lire ce son : ${e.message}", Toast.LENGTH_LONG).show()
+                }
+                chargement = false
+            }
+        }
+    }
+    val debut = remember(pad, v) { mutableFloatStateOf(Moteur.lire(pad, Moteur.DEBUT)) }
+    val fin = remember(pad, v) { mutableFloatStateOf(Moteur.lire(pad, Moteur.FIN)) }
+    var volume by remember(pad, v) { mutableFloatStateOf(Moteur.lire(pad, Moteur.VOLUME)) }
+    var pan by remember(pad, v) { mutableFloatStateOf(Moteur.lire(pad, Moteur.PAN)) }
+    var accord by remember(pad, v) { mutableFloatStateOf(Moteur.lire(pad, Moteur.ACCORD)) }
+    var mode by remember(pad, v) { mutableIntStateOf(Moteur.lire(pad, Moteur.MODE).roundToInt()) }
+
+    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Pad ${Projet.nomPad(pad)} : ${projet.pads[pad].nom.ifBlank { "vide" }}", fontWeight = FontWeight.Bold)
+        Text("Durée : %.2f s. Tape un pad dans l'onglet Pads pour le choisir.".format(Moteur.duree(pad)), color = Color.Gray, fontSize = 12.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { lanceur.launch(arrayOf("audio/*")) }, enabled = !chargement) {
+                Text(if (chargement) "Chargement…" else "Charger un son")
+            }
+            OutlinedButton(onClick = { Moteur.jouer(pad, 1f) }) { Text("Écouter") }
+            TextButton(onClick = { projet.vider(pad) }) { Text("Vider") }
+        }
+        FormeOnde(
+            pad, v, debut.floatValue, fin.floatValue, emptyList(),
+            Modifier.pointerInput(pad, v) {
+                var poignee = 0
+                detectDragGestures(
+                    onDragStart = { o ->
+                        val x = o.x / size.width
+                        poignee = if (abs(x - debut.floatValue) < abs(x - fin.floatValue)) 0 else 1
+                    },
+                    onDragEnd = { Moteur.jouer(pad, 1f) },
+                    onDrag = { c, _ ->
+                        val x = (c.position.x / size.width).coerceIn(0f, 1f)
+                        if (poignee == 0) {
+                            debut.floatValue = minOf(x, fin.floatValue - 0.001f).coerceAtLeast(0f)
+                            Moteur.regler(pad, Moteur.DEBUT, debut.floatValue)
+                        } else {
+                            fin.floatValue = maxOf(x, debut.floatValue + 0.001f).coerceAtMost(1f)
+                            Moteur.regler(pad, Moteur.FIN, fin.floatValue)
+                        }
+                        c.consume()
+                    },
+                )
+            },
+        )
+        Text("Glisse le début (vert) ou la fin (rouge) ; le son est rejoué quand tu lâches.", color = Color.Gray, fontSize = 12.sp)
+        Curseur("Volume", volume, 0f..1.5f, "${(volume * 100).roundToInt()} %") { volume = it; Moteur.regler(pad, Moteur.VOLUME, it) }
+        val texteePan = when {
+            abs(pan) < 0.02f -> "Centre"
+            pan < 0 -> "Gauche ${(-pan * 100).roundToInt()} %"
+            else -> "Droite ${(pan * 100).roundToInt()} %"
+        }
+        Curseur("Panoramique", pan, -1f..1f, texteePan) { pan = it; Moteur.regler(pad, Moteur.PAN, it) }
+        Curseur("Accord", accord, -24f..24f, "%+d demi-tons".format(accord.roundToInt()), pas = 47) {
+            accord = it.roundToInt().toFloat(); Moteur.regler(pad, Moteur.ACCORD, accord)
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Lecture")
+            FilterChip(selected = mode == 0, onClick = { mode = 0; Moteur.regler(pad, Moteur.MODE, 0f) }, label = { Text("One-shot") })
+            FilterChip(selected = mode == 1, onClick = { mode = 1; Moteur.regler(pad, Moteur.MODE, 1f) }, label = { Text("Note-on") })
+        }
+        Text(
+            if (mode == 0) "One-shot : le son se joue en entier." else "Note-on : le son s'arrête quand tu lèves le doigt.",
+            color = Color.Gray, fontSize = 12.sp,
+        )
+    }
+}
+
+// ---------- Chop ----------
+
+@Composable
+private fun EcranChop(projet: Projet, etat: EtatUi) {
+    val pad = etat.padChoisi
+    val v = projet.version
+    if (projet.pads[pad].source == null) {
+        Text("Choisis d'abord un pad qui contient un son (onglet Pads).", color = Color.Gray)
+        return
+    }
+    var mode by remember { mutableIntStateOf(0) }
+    var sensibilite by remember { mutableFloatStateOf(0.5f) }
+    var nbRegions by remember { mutableFloatStateOf(8f) }
+    var banqueCible by remember { mutableIntStateOf((etat.banque + 1) % 4) }
+    val manuels = remember(pad, v) { mutableStateListOf<Float>() }
+    val env = remember(pad, v) { Moteur.enveloppe(pad, 1024) }
+    val debutPad = remember(pad, v) { Moteur.lire(pad, Moteur.DEBUT) }
+    val finPad = remember(pad, v) { Moteur.lire(pad, Moteur.FIN) }
+    val debuts = when (mode) {
+        0 -> Decoupe.transitoires(env, sensibilite, debutPad, finPad)
+        1 -> Decoupe.regionsEgales(nbRegions.roundToInt(), debutPad, finPad)
+        else -> listOf(debutPad) + manuels
+    }
+    val tranches = Decoupe.tranches(debuts, finPad)
+
+    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Découpe de ${Projet.nomPad(pad)} : ${projet.pads[pad].nom}", fontWeight = FontWeight.Bold)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("Transitoires", "Régions", "Manuel").forEachIndexed { i, t ->
+                FilterChip(selected = mode == i, onClick = { mode = i }, label = { Text(t) })
+            }
+        }
+        FormeOnde(
+            pad, v, debutPad, finPad, tranches.map { it.first },
+            if (mode == 2) Modifier.pointerInput(pad, v) {
+                detectTapGestures(
+                    onTap = { o ->
+                        val x = (o.x / size.width).coerceIn(debutPad, finPad)
+                        if (manuels.size < Decoupe.MAX - 1) manuels.add(x)
+                    },
+                    onLongPress = { o ->
+                        val x = o.x / size.width
+                        manuels.minByOrNull { abs(it - x) }?.let { manuels.remove(it) }
+                    },
+                )
+            } else Modifier,
+        )
+        when (mode) {
+            0 -> Curseur("Sensibilité", sensibilite, 0f..1f, "${(sensibilite * 100).roundToInt()} %") { sensibilite = it }
+            1 -> Curseur("Nombre de régions", nbRegions, 2f..16f, "${nbRegions.roundToInt()}", pas = 13) { nbRegions = it }
+            else -> Text("Tape sur la forme d'onde pour ajouter une coupe, appui long pour retirer la plus proche.", color = Color.Gray, fontSize = 12.sp)
+        }
+        Text("${tranches.size} tranches : tape un numéro pour l'écouter.")
+        tranches.chunked(4).forEachIndexed { ligne, groupe ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                groupe.forEachIndexed { j, (a, b) ->
+                    OutlinedButton(
+                        onClick = { Moteur.jouerTranche(pad, 1f, a, b) },
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(0.dp),
+                    ) { Text("${ligne * 4 + j + 1}") }
+                }
+                repeat(4 - groupe.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Vers la banque")
+            for (b in 0 until 4) FilterChip(selected = banqueCible == b, onClick = { banqueCible = b }, label = { Text(LETTRES[b].toString()) })
+        }
+        Button(
+            onClick = {
+                projet.decouperVers(pad, tranches, banqueCible)
+                etat.banque = banqueCible
+                etat.onglet = 0
+            },
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text("Créer ${tranches.size} pads dans la banque ${LETTRES[banqueCible]}") }
+        Text("Les pads ${LETTRES[banqueCible]}1 à ${LETTRES[banqueCible]}${tranches.size} seront remplacés.", color = Color.Gray, fontSize = 12.sp)
+    }
+}
