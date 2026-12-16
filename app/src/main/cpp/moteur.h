@@ -45,6 +45,7 @@ struct Sequence {
     float bpm = 120.f;
     int swingUnite = 24;
     int swing = 50;
+    int32_t longueurTrack[NB_TRACKS] = {};  // en ticks ; 0 : la track suit la longueur de la séquence
 };
 // Song : suite d'étapes (séquence, répétitions)
 struct Song {
@@ -185,6 +186,8 @@ public:
     void reglerFx(int i, float v) { if (i >= 0 && i < NB_FX) fx[i].store(v); }
     // Mixage des tracks : gain effectif (volume, mute et solo déjà appliqués) et crête pour le vumètre
     void reglerTrack(int t, float gain) { if (t >= 0 && t < NB_TRACKS) gainTrack[t].store(gain); }
+    void reglerVelociteTrack(int t, float v) { if (t >= 0 && t < NB_TRACKS) velTrack[t].store(v); }
+    int64_t positionAbs() const { return absAffiche.load(); }
     float lireNiveau(int t) { return (t >= 0 && t < NB_TRACKS) ? picTrack[t].exchange(0.f) : 0.f; }
     int64_t positionTick() const { return tickAffiche.load(); }
     int64_t positionTour() const { return tourAffiche.load(); }
@@ -241,7 +244,8 @@ private:
     std::atomic<int> metronome{1};  // 0 : non, 1 : pendant REC et le décompte, 2 : toujours
     std::atomic<int> repeatGrille{24}, seqDemandee{0};
     std::atomic<float> fx[NB_FX];
-    std::atomic<float> gainTrack[NB_TRACKS], picTrack[NB_TRACKS];
+    std::atomic<float> gainTrack[NB_TRACKS], picTrack[NB_TRACKS], velTrack[NB_TRACKS];
+    std::atomic<int64_t> absAffiche{0};
     std::atomic<int64_t> tickAffiche{0}, tourAffiche{0};
     std::atomic<bool> lectureAffichee{false};
     std::atomic<int> seqAffiche{0}, etapeAffiche{0};
@@ -259,6 +263,9 @@ private:
     double posTicks = 0;   // position dans la boucle
     double posLibre = 0;   // horloge de Note Repeat quand la lecture est arrêtée
     int64_t tour = 0, ticksAbs = 0;
+    int64_t posAbs = -1;  // ticks joués depuis PLAY, aligné sur 16 mesures (tracks à longueur propre)
+    void positionPourPad(int pad, int32_t& tick, int64_t& tourPad) const;
+    void jouerNote(const NoteSeq& n, float fs);
     int64_t relacheA[NB_PADS];
 };
 

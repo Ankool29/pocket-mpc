@@ -56,7 +56,7 @@ Moteur::Moteur() {
     for (int i = 0; i < NB_SEQ; ++i) sequences[i].store(nullptr);
     const float fxDefaut[NB_FX] = {0.6f, 0.5f, 72.f, 0.35f, 0.8f};
     for (int i = 0; i < NB_FX; ++i) fx[i].store(fxDefaut[i]);
-    for (int t = 0; t < NB_TRACKS; ++t) { gainTrack[t].store(1.f); picTrack[t].store(0.f); }
+    for (int t = 0; t < NB_TRACKS; ++t) { gainTrack[t].store(1.f); picTrack[t].store(0.f); velTrack[t].store(1.f); }
     clicFort = sonClic(true);
     clicFaible = sonClic(false);
     reverbe.init(48000.f);
@@ -178,7 +178,7 @@ void Moteur::copierDepuis(Moteur& src) {
     proprioSong = src.proprioSong;
     song.store(proprioSong.get());
     for (int i = 0; i < NB_FX; ++i) fx[i].store(src.fx[i].load());
-    for (int t = 0; t < NB_TRACKS; ++t) gainTrack[t].store(src.gainTrack[t].load());
+    for (int t = 0; t < NB_TRACKS; ++t) { gainTrack[t].store(src.gainTrack[t].load()); velTrack[t].store(src.velTrack[t].load()); }
     seqDemandee.store(src.seqDemandee.load());
 }
 
@@ -295,7 +295,7 @@ void Moteur::demarrerVoix(const Evenement& e, float fs) {
     }
     float deb = e.debut >= 0.f ? e.debut : params[p][DEBUT].load();
     float fin = e.fin >= 0.f ? e.fin : params[p][FIN].load();
-    float vol = params[p][VOLUME].load() * std::clamp(e.valeur, 0.f, 1.f);
+    float vol = params[p][VOLUME].load() * std::clamp(e.valeur * velTrack[p / PADS_PAR_TRACK].load(), 0.f, 1.f);
     Voix* v = lancerVoix(actifs[p].load(std::memory_order_acquire), p, vol, params[p][PAN].load(),
                          params[p][ACCORD].load() + params[p][FIN_ACCORD].load() / 100.f + e.accord, deb, fin, fs);
     if (!v) return;
@@ -342,12 +342,19 @@ void Moteur::traiterEvenements(float fs) {
         switch (e.type) {
             case JOUER:
                 demarrerVoix(e, fs);
-                if (enregistre && e.debut < 0.f)
-                    frappes.pousser({(int32_t)std::floor(posTicks), e.pad, e.valeur, tour, e.accord, 0, seqActive});
+                if (enregistre && e.debut < 0.f) {
+                    int32_t tk; int64_t tr;
+                    positionPourPad(e.pad, tk, tr);
+                    frappes.pousser({tk, e.pad, e.valeur, tr, e.accord, 0, seqActive});
+                }
                 break;
             case RELACHER:
                 relacherPad(e.pad, fs, relache(e.pad));
-                if (enregistre) frappes.pousser({(int32_t)std::floor(posTicks), e.pad, -1.f, tour, 0.f, 0, seqActive});
+                if (enregistre) {
+                    int32_t tk; int64_t tr;
+                    positionPourPad(e.pad, tk, tr);
+                    frappes.pousser({tk, e.pad, -1.f, tr, 0.f, 0, seqActive});
+                }
                 break;
             case COUPER_PAD:  // le son va être libéré : coupure immédiate
                 for (auto& v : voix)
@@ -365,6 +372,10 @@ void Moteur::traiterEvenements(float fs) {
                 const Song* so = song.load(std::memory_order_acquire);
                 songActif = modeSong.load() && so && !so->etapes.empty();
                 seqActive = songActif ? std::clamp(so->etapes[0].first, 0, NB_SEQ - 1) : seqDemandee.load();
+                {
+                    constexpr int64_t M = 16 * TICKS_MESURE;  // multiple de toutes les longueurs de track
+                    posAbs = ((posAbs + 1) / M + 1) * M - 1;
+                }
                 // Juste avant le premier tick, pour qu'il soit joué dès le premier bloc.
                 posTicks = (e.valeur > 0.5f && !songActif ? -TICKS_MESURE : 0) - 1e-7;
                 break;
@@ -417,7 +428,11 @@ void Moteur::declencherRepeats(int64_t t, float fs, bool enregistre) {
         if (!r.actif) continue;
         demarrerVoix({JOUER, r.pad, r.velocite, -1.f, -1.f, r.accord, 0}, fs);
         if (noteOn(r.pad)) relacheA[r.pad] = ticksAbs + std::max<int64_t>(1, g / 2);
-        if (enregistre) frappes.pousser({(int32_t)t, r.pad, r.velocite, tour, r.accord, 1, seqActive});
+        if (enregistre) {
+            int32_t tk; int64_t tr;
+            positionPourPad(r.pad, tk, tr);
+            frappes.pousser({tk, r.pad, r.velocite, tr, r.accord, 1, seqActive});
+        }
     }
 }
 
@@ -438,14 +453,44 @@ void Moteur::tick(int64_t t, float fs) {
     }
     declencherRepeats(t, fs, t >= 0 && !songActif && enregistrement.load());
     if (t < 0) return;  // décompte
+    ++posAbs;
     const Sequence* s = seqCourante();
     if (!s) return;
-    auto it = std::lower_bound(s->notes.begin(), s->notes.end(), (int32_t)t,
-                               [](const NoteSeq& n, int32_t v) { return n.tick < v; });
-    for (; it != s->notes.end() && it->tick == t; ++it) {
-        if (it->sauterTour == tour || !valide(it->pad)) continue;
-        demarrerVoix({JOUER, it->pad, it->velocite, -1.f, -1.f, it->accord, 0}, fs);
-        if (noteOn(it->pad) && it->longueur > 0) relacheA[it->pad] = ticksAbs + it->longueur;
+    auto chercher = [s](int64_t tk) {
+        return std::lower_bound(s->notes.begin(), s->notes.end(), (int32_t)tk, [](const NoteSeq& n, int32_t v) { return n.tick < v; });
+    };
+    // Tracks qui suivent la longueur de la séquence
+    for (auto it = chercher(t); it != s->notes.end() && it->tick == t; ++it) {
+        if (!valide(it->pad) || s->longueurTrack[it->pad / PADS_PAR_TRACK] > 0 || it->sauterTour == tour) continue;
+        jouerNote(*it, fs);
+    }
+    // Tracks à longueur propre : elles bouclent sur leur propre durée
+    for (int tr = 0; tr < NB_TRACKS; ++tr) {
+        const int64_t lt = s->longueurTrack[tr];
+        if (lt <= 0) continue;
+        const int64_t tt = posAbs % lt, tourT = posAbs / lt;
+        for (auto it = chercher(tt); it != s->notes.end() && it->tick == tt; ++it) {
+            if (it->pad / PADS_PAR_TRACK != tr || it->sauterTour == tourT) continue;
+            jouerNote(*it, fs);
+        }
+    }
+}
+
+void Moteur::jouerNote(const NoteSeq& n, float fs) {
+    demarrerVoix({JOUER, n.pad, n.velocite, -1.f, -1.f, n.accord, 0}, fs);
+    if (noteOn(n.pad) && n.longueur > 0) relacheA[n.pad] = ticksAbs + n.longueur;
+}
+
+// Position de lecture vue par la track du pad (sa propre boucle si elle a une longueur propre).
+void Moteur::positionPourPad(int pad, int32_t& tk, int64_t& tourPad) const {
+    const Sequence* s = seqCourante();
+    const int64_t lt = (s && valide(pad)) ? s->longueurTrack[pad / PADS_PAR_TRACK] : 0;
+    if (lt > 0 && posAbs >= 0) {
+        tk = (int32_t)(posAbs % lt);
+        tourPad = posAbs / lt;
+    } else {
+        tk = (int32_t)std::floor(posTicks);
+        tourPad = tour;
     }
 }
 
@@ -581,6 +626,7 @@ void Moteur::rendre(float* out, int n, float fs) {
     }
     tickAffiche.store(lecture ? (int64_t)std::floor(posTicks) : 0);
     tourAffiche.store(tour);
+    absAffiche.store(posAbs);
     lectureAffichee.store(lecture);
     seqAffiche.store(lecture ? seqActive : seqDemandee.load());
     etapeAffiche.store(etapeSong);

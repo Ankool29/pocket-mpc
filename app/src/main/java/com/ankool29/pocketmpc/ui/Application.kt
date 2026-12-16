@@ -96,6 +96,7 @@ class EtatUi {
     var octave by mutableIntStateOf(0)
     var seqJouee by mutableIntStateOf(0)
     var latence by mutableFloatStateOf(-1f)
+    var posAbs by mutableLongStateOf(0L)
     val vu = mutableStateListOf(*Array(Projet.NB_TRACKS) { 0f }) // niveaux affichés des vumètres
 }
 
@@ -116,6 +117,7 @@ fun Application(projet: Projet) {
             etat.tick = pos[0]
             etat.lecture = pos[2] == 1L
             etat.seqJouee = pos[3].toInt()
+            etat.posAbs = pos[5]
             if (n++ % 40 == 0) etat.latence = Moteur.latenceMs()
             val niv = Moteur.niveaux()
             for (t in niv.indices) etat.vu[t] = maxOf(niv[t], etat.vu[t] * 0.85f)
@@ -186,15 +188,27 @@ private fun ColumnScope.PagePrincipale(projet: Projet, etat: EtatUi) {
                 IconeTrack(track.type, Modifier.size(38.dp))
                 Column {
                     Text(track.nom, color = Couleurs.Texte, fontSize = 19.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                    Text("Track ${projet.trackActive + 1}/${Projet.NB_TRACKS} · ${NOMS_TYPES[track.type]}", color = Couleurs.Texte2, fontSize = 13.sp)
+                    Text("Track ${projet.tracksActives.indexOf(projet.trackActive) + 1}/${projet.tracksActives.size} · ${NOMS_TYPES[track.type]}", color = Couleurs.Texte2, fontSize = 13.sp)
                 }
             }
-            Bouton("◀", Modifier.width(46.dp)) { projet.trackActive = (projet.trackActive + Projet.NB_TRACKS - 1) % Projet.NB_TRACKS }
-            Bouton("▶", Modifier.width(46.dp)) { projet.trackActive = (projet.trackActive + 1) % Projet.NB_TRACKS }
+            Bouton("◀", Modifier.width(46.dp)) { projet.changerTrack(-1) }
+            Bouton("▶", Modifier.width(46.dp)) { projet.changerTrack(1) }
             Bouton("✎", Modifier.width(46.dp)) { editTrack = true }
         }
-        if (track.type == 0) SelecteurPad(projet, etat)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MenuValeur("VÉL. ${(track.velocite * 100).roundToInt()} %", listOf(50, 75, 100, 125, 150, 200).map { "Vélocité $it %" to it }, actif = track.velocite != 1f) {
+                track.velocite = it / 100f
+                projet.appliquerMix()
+            }
+            val lt = s.longueursTracks[projet.trackActive]
+            MenuValeur(
+                if (lt == 0) "LONG. SEQ" else "LONG. $lt MES.",
+                listOf("Suit la séquence" to 0) + listOf(1, 2, 4, 8, 16).map { "$it mesure${if (it > 1) "s" else ""}" to it }, actif = lt != 0,
+            ) { m -> projet.modifierSequence { longueursTracks[projet.trackActive] = m } }
+            if (track.type == 0) Box(Modifier.weight(1f)) { SelecteurPad(projet, etat) }
+        }
         ApercuPad(projet, etat)
+        LigneTemps(projet, etat)
     }
 
     // Fader et vumètre à gauche, commandes de la track à droite
@@ -290,7 +304,7 @@ private fun ApercuPad(projet: Projet, etat: EtatUi) {
     val v = projet.version
     if (projet.pads[pad].source == null) {
         Box(
-            Modifier.fillMaxWidth().height(96.dp).clip(RoundedCornerShape(8.dp)).background(Color.Black).clickable { etat.page = Page.PAD_EDIT },
+            Modifier.fillMaxWidth().height(90.dp).clip(RoundedCornerShape(8.dp)).background(Color.Black).clickable { etat.page = Page.PAD_EDIT },
             contentAlignment = Alignment.Center,
         ) { Text("Pad vide · touche pour charger un son", color = Couleurs.Texte2, fontSize = 15.sp) }
         return
@@ -298,7 +312,7 @@ private fun ApercuPad(projet: Projet, etat: EtatUi) {
     var debut by remember(pad, v) { mutableFloatStateOf(Moteur.lire(pad, Moteur.DEBUT)) }
     var fin by remember(pad, v) { mutableFloatStateOf(Moteur.lire(pad, Moteur.FIN)) }
     Box(Modifier.pointerInput(pad) { detectTapGestures(onDoubleTap = { etat.page = Page.PAD_EDIT }) }) {
-        FormeOndeZoom(pad, v, 0f to 1f, debut, fin, hauteur = 110) { quel, x ->
+        FormeOndeZoom(pad, v, 0f to 1f, debut, fin, hauteur = 90) { quel, x ->
             if (quel == 0) {
                 debut = minOf(x, fin - 0.0005f)
                 Moteur.regler(pad, Moteur.DEBUT, debut)
@@ -306,6 +320,42 @@ private fun ApercuPad(projet: Projet, etat: EtatUi) {
                 fin = maxOf(x, debut + 0.0005f)
                 Moteur.regler(pad, Moteur.FIN, fin)
             }
+        }
+    }
+}
+
+/** Mini-ligne de temps : les coups de la track active (le pad choisi en rouge) et la tête de lecture. */
+@Composable
+private fun LigneTemps(projet: Projet, etat: EtatUi) {
+    projet.versionSeq
+    val s = projet.sequence
+    val t = projet.trackActive
+    val l = s.longueurTrack(t)
+    val padChoisi = projet.padChoisi(etat)
+    val notes = s.notes.filter { it.pad / Projet.PADS_PAR_TRACK == t && it.tick < l }
+    val tete = when {
+        !etat.lecture || etat.tick < 0 -> -1L
+        s.longueursTracks[t] > 0 -> Math.floorMod(etat.posAbs, l.toLong())
+        else -> etat.tick
+    }
+    Canvas(Modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(8.dp)).background(Color.Black)) {
+        val w = size.width
+        val h = size.height
+        var temps = 0
+        while (temps * Quantif.PPQN < l) {
+            val x = temps * Quantif.PPQN.toFloat() / l * w
+            drawLine(if (temps % 4 == 0) Couleurs.Texte2 else Couleurs.Bord, Offset(x, 0f), Offset(x, h), if (temps % 4 == 0) 2f else 1f)
+            temps++
+        }
+        val hl = h / 16f
+        for (n in notes) {
+            val x = n.tick.toFloat() / l * w
+            val ligne = n.pad % 16
+            drawRect(if (n.pad == padChoisi) Couleurs.Rouge else Couleurs.Onde, Offset(x, h - (ligne + 1) * hl), Size(5f, hl.coerceAtLeast(3f)))
+        }
+        if (tete >= 0) {
+            val x = tete.toFloat() / l * w
+            drawLine(Couleurs.Vert, Offset(x, 0f), Offset(x, h), 3f)
         }
     }
 }
@@ -367,6 +417,7 @@ private fun DialogueEditTrack(projet: Projet, fermer: () -> Unit) {
                 val nomCible = projet.tracks[cible].nom
                 Bouton("Copier les coups vers $nomCible", Modifier.fillMaxWidth()) {
                     projet.modifierSequence(memoriser = true) { copierCoupsTrack(t, cible) }
+                    projet.tracks[cible].active = true
                     message("Coups copiés vers $nomCible")
                     fermer()
                 }
@@ -382,6 +433,11 @@ private fun DialogueEditTrack(projet: Projet, fermer: () -> Unit) {
                     fermer()
                 }
                 Aide("Le kit copié remplace les sons de la track choisie. Les coups copiés s'ajoutent à ceux de la séquence courante.")
+                Bouton("Supprimer la track", Modifier.fillMaxWidth(), active = projet.tracksActives.size > 1) {
+                    projet.supprimerTrack(t)
+                    message("Track supprimée")
+                    fermer()
+                }
             }
         },
         confirmButton = { TextButton(onClick = fermer) { Text("Fermer") } },
@@ -509,6 +565,7 @@ private fun DialogueTrack(projet: Projet, fermer: () -> Unit) {
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 projet.tracks.forEachIndexed { t, tr ->
+                    if (!tr.active) return@forEachIndexed
                     Row(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
                             .background(if (projet.trackActive == t) Couleurs.RougeSombre else Couleurs.Pad)
@@ -519,6 +576,13 @@ private fun DialogueTrack(projet: Projet, fermer: () -> Unit) {
                         Text("${t + 1}. ${tr.nom}", color = Couleurs.Texte, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                         if (tr.mute) Text("M", color = Color(0xFFE0A020), fontWeight = FontWeight.Bold)
                         if (tr.solo) Text("S", color = Color(0xFF2F8FE0), fontWeight = FontWeight.Bold)
+                    }
+                }
+                if (projet.tracksActives.size < Projet.NB_TRACKS) {
+                    Titre("Nouvelle track")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Bouton("+ Drum kit", Modifier.weight(1f), couleur = Couleurs.RougeSombre) { projet.nouvelleTrack(0); fermer() }
+                        Bouton("+ Keygroup", Modifier.weight(1f), couleur = Couleurs.RougeSombre) { projet.nouvelleTrack(1); fermer() }
                     }
                 }
             }

@@ -62,6 +62,7 @@ object Moteur {
     external fun publierSequence(
         index: Int, ticks: IntArray, pads: IntArray, velocites: FloatArray, longueurs: IntArray,
         sauts: LongArray, accords: FloatArray, longueur: Int, bpm: Float, swingUnite: Int, swing: Int,
+        longueursTracks: IntArray, // en ticks, 0 = la track suit la séquence
     )
     external fun publierSong(sequences: IntArray, repetitions: IntArray)
     external fun definirModeSong(actif: Boolean)
@@ -71,7 +72,7 @@ object Moteur {
     external fun definirEnregistrement(actif: Boolean)
     /** 0 : non, 1 : pendant REC et le décompte, 2 : toujours */
     external fun definirMetronome(mode: Int)
-    /** [tick dans la boucle (négatif pendant le décompte), tour, lecture 0/1, séquence jouée, étape du Song] */
+    /** [tick dans la boucle (négatif pendant le décompte), tour, lecture 0/1, séquence jouée, étape du Song, ticks depuis PLAY] */
     external fun position(): LongArray
     /** 7 valeurs par frappe : tick, pad, vélocité x 1000 (-1000 au relâchement), tour, accord x 100, exacte, séquence */
     external fun lireEnregistrements(): LongArray
@@ -87,6 +88,8 @@ object Moteur {
     const val PADS_PAR_TRACK = 64
     /** Gain effectif de la track (volume, mute et solo appliqués). */
     external fun reglerTrack(track: Int, gain: Float)
+    /** Vélocité de la track (1 = 100 %). */
+    external fun reglerVelociteTrack(track: Int, velocite: Float)
     /** Crête de chaque track depuis le dernier appel (vumètres). */
     external fun niveaux(): FloatArray
 

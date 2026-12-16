@@ -53,6 +53,10 @@ class Sequenceur {
     var decompte = false
     val notes = mutableListOf<Note>()
     val longueur get() = mesures * Quantif.TICKS_MESURE
+    /** Longueur propre de chaque track en mesures (0 : suit la séquence). */
+    val longueursTracks = IntArray(8)
+
+    fun longueurTrack(t: Int) = if (longueursTracks[t] > 0) longueursTracks[t] * Quantif.TICKS_MESURE else longueur
 
     private val ouvertes = HashMap<Int, Pair<Note, Long>>() // pad -> (note, début absolu)
 
@@ -60,8 +64,8 @@ class Sequenceur {
      * Frappe jouée en direct pendant l'enregistrement.
      * [tickBrut] et [tour] : position de la tête de lecture ; [decalage] : latence (en ticks) à retrancher.
      */
-    fun ajouterFrappe(tickBrut: Int, tour: Long, pad: Int, velocite: Float, decalage: Int = 0, accord: Float = 0f): Note {
-        val l = longueur.toLong()
+    fun ajouterFrappe(tickBrut: Int, tour: Long, pad: Int, velocite: Float, decalage: Int = 0, accord: Float = 0f, boucle: Int = longueur): Note {
+        val l = boucle.toLong()
         val tete = tour * l + tickBrut
         val reel = tete - decalage
         val q = Quantif.quantifier(reel, grille, swing)
@@ -82,9 +86,9 @@ class Sequenceur {
     }
 
     /** Relâchement du pad : fixe la durée de la note (utile en mode Note-on). */
-    fun relacher(tickBrut: Int, tour: Long, pad: Int, decalage: Int = 0) {
+    fun relacher(tickBrut: Int, tour: Long, pad: Int, decalage: Int = 0, boucle: Int = longueur) {
         val (note, debut) = ouvertes.remove(pad) ?: return
-        note.longueur = maxOf(1L, tour * longueur + tickBrut - decalage - debut).toInt()
+        note.longueur = maxOf(1L, tour * boucle + tickBrut - decalage - debut).toInt()
     }
 
     fun tickDuPas(pas: Int): Int = pas * Quantif.PAS

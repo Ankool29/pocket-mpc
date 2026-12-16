@@ -228,7 +228,7 @@ JNIEXPORT jfloatArray JNICALL FN(enveloppe)(JNIEnv* env, jobject, jint pad, jint
 
 JNIEXPORT void JNICALL FN(publierSequence)(JNIEnv* env, jobject, jint index, jintArray ticks, jintArray pads, jfloatArray vels,
                                            jintArray longueurs, jlongArray sauts, jfloatArray accords, jint longueur,
-                                           jfloat bpm, jint swingUnite, jint swing) {
+                                           jfloat bpm, jint swingUnite, jint swing, jintArray longueursTracks) {
     jsize n = env->GetArrayLength(ticks);
     std::vector<jint> t(n), p(n), l(n);
     std::vector<jfloat> v(n), a(n);
@@ -249,6 +249,7 @@ JNIEXPORT void JNICALL FN(publierSequence)(JNIEnv* env, jobject, jint index, jin
     seq->bpm = bpm;
     seq->swingUnite = std::max<jint>(swingUnite, 1);
     seq->swing = swing;
+    if (env->GetArrayLength(longueursTracks) >= NB_TRACKS) env->GetIntArrayRegion(longueursTracks, 0, NB_TRACKS, seq->longueurTrack);
     gMoteur.publierSequence(index, seq);
 }
 
@@ -276,6 +277,7 @@ JNIEXPORT void JNICALL FN(repeatDebut)(JNIEnv*, jobject, jint voie, jint pad, jf
 JNIEXPORT void JNICALL FN(repeatFin)(JNIEnv*, jobject, jint voie) { gMoteur.repeatFin(voie); }
 JNIEXPORT void JNICALL FN(reglerFx)(JNIEnv*, jobject, jint i, jfloat v) { gMoteur.reglerFx(i, v); }
 JNIEXPORT void JNICALL FN(reglerTrack)(JNIEnv*, jobject, jint t, jfloat gain) { gMoteur.reglerTrack(t, gain); }
+JNIEXPORT void JNICALL FN(reglerVelociteTrack)(JNIEnv*, jobject, jint t, jfloat v) { gMoteur.reglerVelociteTrack(t, v); }
 
 // Crête de chaque track depuis la dernière lecture (vumètres)
 JNIEXPORT jfloatArray JNICALL FN(niveaux)(JNIEnv* env, jobject) {
@@ -286,10 +288,10 @@ JNIEXPORT jfloatArray JNICALL FN(niveaux)(JNIEnv* env, jobject) {
 
 // [tick (négatif pendant le décompte), tour, lecture 0/1, séquence jouée, étape du Song]
 JNIEXPORT jlongArray JNICALL FN(position)(JNIEnv* env, jobject) {
-    jlong r[5] = {gMoteur.positionTick(), gMoteur.positionTour(), gMoteur.enLecture() ? 1 : 0,
-                  gMoteur.seqAffichee(), gMoteur.etapeAffichee()};
-    jlongArray t = env->NewLongArray(5);
-    env->SetLongArrayRegion(t, 0, 5, r);
+    jlong r[6] = {gMoteur.positionTick(), gMoteur.positionTour(), gMoteur.enLecture() ? 1 : 0,
+                  gMoteur.seqAffichee(), gMoteur.etapeAffichee(), gMoteur.positionAbs()};
+    jlongArray t = env->NewLongArray(6);
+    env->SetLongArrayRegion(t, 0, 6, r);
     return t;
 }
 

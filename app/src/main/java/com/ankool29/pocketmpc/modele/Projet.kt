@@ -28,6 +28,8 @@ class TrackInfo(n: Int) {
     var mute by mutableStateOf(false)
     var solo by mutableStateOf(false)
     var arme by mutableStateOf(true) // armée pour l'enregistrement
+    var velocite by mutableStateOf(1f) // 1 = 100 %
+    var active by mutableStateOf(n == 1) // affichée dans le projet (New Track)
 }
 
 class PadInfo {
@@ -89,13 +91,14 @@ class Projet(private val ctx: Context) {
     /** Envoie une séquence et ses réglages au moteur audio. */
     fun publier(i: Int = seqCourante) {
         val s = sequences[i]
-        val ns = s.notes.filter { it.tick < s.longueur }
+        val ns = s.notes.filter { it.tick < s.longueurTrack((it.pad / PADS_PAR_TRACK).coerceIn(0, NB_TRACKS - 1)) }
         Moteur.publierSequence(
             i,
             IntArray(ns.size) { Quantif.swinguer(ns[it].tick.toLong(), s.grille, s.swing).toInt() },
             IntArray(ns.size) { ns[it].pad }, FloatArray(ns.size) { ns[it].velocite },
             IntArray(ns.size) { ns[it].longueur }, LongArray(ns.size) { ns[it].sauterTour },
             FloatArray(ns.size) { ns[it].accord }, s.longueur, s.bpm, Quantif.uniteSwing(s.grille), s.swing,
+            IntArray(NB_TRACKS) { s.longueursTracks[it] * Quantif.TICKS_MESURE },
         )
         if (i == seqCourante) Moteur.definirMetronome(s.metronome)
         versionSeq++
@@ -139,6 +142,7 @@ class Projet(private val ctx: Context) {
             }
         }
         tracks[dst].type = tracks[src].type
+        tracks[dst].active = true
         version++
     }
 
@@ -206,10 +210,11 @@ class Projet(private val ctx: Context) {
             val vel = f[i + 2] / 1000f
             val tour = f[i + 3]
             val accord = f[i + 4] / 100f
+            val boucle = s.longueurTrack((pad / PADS_PAR_TRACK).coerceIn(0, NB_TRACKS - 1))
             when {
-                f[i + 2] < 0 -> s.relacher(tick, tour, pad, decalage)
+                f[i + 2] < 0 -> s.relacher(tick, tour, pad, decalage, boucle)
                 f[i + 5] == 1L -> s.ajouterFrappeExacte(tick, pad, vel, accord, maxOf(1, grilleRepeat / 2))
-                else -> s.ajouterFrappe(tick, tour, pad, vel, decalage, accord)
+                else -> s.ajouterFrappe(tick, tour, pad, vel, decalage, accord, boucle)
             }
             touchees.add(idx)
         }
@@ -224,7 +229,46 @@ class Projet(private val ctx: Context) {
     /** Envoie volume, mute et solo de chaque track au moteur. */
     fun appliquerMix() {
         val solo = tracks.any { it.solo }
-        tracks.forEachIndexed { t, tr -> Moteur.reglerTrack(t, if (tr.mute || (solo && !tr.solo)) 0f else tr.volume) }
+        tracks.forEachIndexed { t, tr ->
+            Moteur.reglerTrack(t, if (tr.mute || (solo && !tr.solo)) 0f else tr.volume)
+            Moteur.reglerVelociteTrack(t, tr.velocite)
+        }
+    }
+
+    val tracksActives get() = (0 until NB_TRACKS).filter { tracks[it].active }
+
+    /** Track active suivante ou précédente ([sens] = 1 ou -1). */
+    fun changerTrack(sens: Int) {
+        val a = tracksActives
+        val i = a.indexOf(trackActive)
+        trackActive = a[Math.floorMod(i + sens, a.size)]
+    }
+
+    /** Active une nouvelle track vide (0 : drum kit, 1 : keygroup). Renvoie son numéro, ou null si les 8 sont prises. */
+    fun nouvelleTrack(type: Int): Int? {
+        val t = (0 until NB_TRACKS).firstOrNull { !tracks[it].active } ?: return null
+        val n = tracks.count { it.active && it.type == type } + 1
+        tracks[t].apply {
+            active = true
+            this.type = type
+            nom = if (type == 0) "Drum $n" else "Keys $n"
+            volume = 1f; velocite = 1f; mute = false; solo = false; arme = true
+        }
+        trackActive = t
+        appliquerMix()
+        return t
+    }
+
+    /** Retire une track : ses sons et ses coups (dans toutes les séquences) sont effacés. */
+    fun supprimerTrack(t: Int) {
+        if (tracksActives.size <= 1) return
+        for (i in 0 until PADS_PAR_TRACK) vider(t * PADS_PAR_TRACK + i)
+        sequences.forEachIndexed { i, s -> s.effacerTrack(t); s.longueursTracks[t] = 0; publier(i) }
+        tracks[t].active = false
+        tracks[t].mute = false
+        tracks[t].solo = false
+        trackActive = tracksActives.first()
+        appliquerMix()
     }
 
     // ---------- Song ----------
@@ -268,6 +312,7 @@ class Projet(private val ctx: Context) {
         } catch (e: Exception) {
             kitUsine()
         }
+        if (!tracks[trackActive].active) trackActive = tracksActives.firstOrNull() ?: 0.also { tracks[0].active = true }
         pret = true
         version++
         publierTout()
@@ -365,7 +410,7 @@ class Projet(private val ctx: Context) {
         fichier.writeText(
             JSONObject().put("version", 3).put("pads", tab).put("sequences", seqs)
                 .put("seqCourante", seqCourante).put("trackActive", trackActive).put("tracks", JSONArray().also { a ->
-                    for (t in tracks) a.put(JSONObject().put("nom", t.nom).put("type", t.type).put("volume", t.volume.toDouble()).put("mute", t.mute).put("solo", t.solo).put("arme", t.arme))
+                    for (t in tracks) a.put(JSONObject().put("nom", t.nom).put("type", t.type).put("volume", t.volume.toDouble()).put("mute", t.mute).put("solo", t.solo).put("arme", t.arme).put("velocite", t.velocite.toDouble()).put("active", t.active))
                 }).put("song", so).put("fx", effets).toString(),
         )
         val utilises = pads.mapNotNull { it.source }.filter { it.startsWith("fichier:") }.map { it.split(":")[1] }.toSet()
@@ -376,7 +421,7 @@ class Projet(private val ctx: Context) {
         val notes = JSONArray()
         for (n in s.notes) notes.put(JSONArray().put(n.tick).put(n.pad).put(n.velocite.toDouble()).put(n.longueur).put(n.accord.toDouble()))
         return JSONObject().put("nom", s.nom).put("bpm", s.bpm.toDouble()).put("mesures", s.mesures).put("grille", s.grille)
-            .put("swing", s.swing).put("clic", s.metronome).put("decompte", s.decompte).put("notes", notes)
+            .put("swing", s.swing).put("longueursTracks", JSONArray(s.longueursTracks.toList())).put("clic", s.metronome).put("decompte", s.decompte).put("notes", notes)
     }
 
     private fun depuisJson(js: JSONObject, s: Sequenceur) {
@@ -385,6 +430,7 @@ class Projet(private val ctx: Context) {
         s.mesures = js.optInt("mesures", 2)
         s.grille = js.optInt("grille", 24)
         s.swing = js.optInt("swing", 50)
+        js.optJSONArray("longueursTracks")?.let { a -> for (t in 0 until minOf(8, a.length())) s.longueursTracks[t] = a.getInt(t) }
         s.metronome = if (js.has("clic")) js.optInt("clic", 1) else if (js.optBoolean("metronome", true)) 1 else 0
         s.decompte = js.optBoolean("decompte", false)
         val n = js.optJSONArray("notes") ?: return
@@ -418,6 +464,11 @@ class Projet(private val ctx: Context) {
         } else {
             json.optJSONObject("sequence")?.let { depuisJson(it, sequences[0]) } // ancien format
         }
+        // Anciens projets : une track est active si elle a des sons ou des coups
+        for (t in 0 until NB_TRACKS) {
+            if ((0 until PADS_PAR_TRACK).any { pads[t * PADS_PAR_TRACK + it].source != null } ||
+                sequences.any { s -> s.notes.any { it.pad / PADS_PAR_TRACK == t } }) tracks[t].active = true
+        }
         seqCourante = json.optInt("seqCourante", 0).coerceIn(0, NB_SEQ - 1)
         trackActive = json.optInt("trackActive", 0).coerceIn(0, NB_TRACKS - 1)
         json.optJSONArray("tracks")?.let { a ->
@@ -429,6 +480,8 @@ class Projet(private val ctx: Context) {
                 tracks[t].mute = o.optBoolean("mute", false)
                 tracks[t].solo = o.optBoolean("solo", false)
                 tracks[t].arme = o.optBoolean("arme", true)
+                tracks[t].velocite = o.optDouble("velocite", 1.0).toFloat()
+                if (o.has("active")) tracks[t].active = o.getBoolean("active")
             }
         }
         json.optJSONArray("song")?.let { so ->
