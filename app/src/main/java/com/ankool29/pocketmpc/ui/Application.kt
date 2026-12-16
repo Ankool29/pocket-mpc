@@ -898,12 +898,12 @@ private fun ColumnScope.PageGrille(projet: Projet, etat: EtatUi) {
     val l = s.longueurTrack(t)
     val pasGrille = Quantif.GRILLES.getOrNull(s.grille)?.first?.takeIf { it > 0 } ?: 1
     var crayon by remember { mutableStateOf(true) }
-    var zoom by remember { mutableIntStateOf(0) } // mesures visibles, 0 = tout
+    var zoom by remember { mutableIntStateOf(1) } // facteur de zoom : 1 = toute la boucle
     var debut by remember { mutableIntStateOf(0) } // premier tick visible
     var velNouvelle by remember { mutableStateOf(1f) }
     var ligneChoisie by remember { mutableIntStateOf(0) }
     val choisies = remember { mutableStateListOf<Note>() }
-    val vue = if (zoom == 0) l else minOf(l, zoom * Quantif.TICKS_MESURE)
+    val vue = (l / zoom).coerceAtLeast(minOf(l, Quantif.PPQN)) // au plus près : un temps
     debut = debut.coerceIn(0, (l - vue).coerceAtLeast(0))
 
     // Barre d'outils
@@ -914,7 +914,7 @@ private fun ColumnScope.PageGrille(projet: Projet, etat: EtatUi) {
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
         Text("ZOOM", color = Couleurs.Texte2, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-        for ((z, nom) in listOf(0 to "Tout", 1 to "1 mes.", 2 to "2 mes.", 4 to "4 mes.")) Choix(nom, zoom == z, Modifier.weight(1f), taille = 12) { zoom = z }
+        for ((z, nom) in listOf(1 to "Tout", 2 to "×2", 4 to "×4", 8 to "×8")) Choix(nom, zoom == z, Modifier.weight(1f), taille = 13) { zoom = z; debut = 0 }
         Bouton("◀", Modifier.width(44.dp), active = debut > 0) { debut -= vue }
         Bouton("▶", Modifier.width(44.dp), active = debut + vue < l) { debut += vue }
     }
@@ -934,6 +934,9 @@ private fun ColumnScope.PageGrille(projet: Projet, etat: EtatUi) {
     val vueAct by rememberUpdatedState(vue)
     val debutAct by rememberUpdatedState(debut)
     val crayonAct by rememberUpdatedState(crayon)
+    val pasAct by rememberUpdatedState(pasGrille)
+    val velAct by rememberUpdatedState(velNouvelle)
+    val lAct by rememberUpdatedState(l)
 
     Row(Modifier.fillMaxWidth().weight(1f)) {
         // Noms des lignes (touche : choisir la ligne et écouter)
@@ -966,7 +969,7 @@ private fun ColumnScope.PageGrille(projet: Projet, etat: EtatUi) {
                             fun ligneA(y: Float) = (15 - (y / hl).toInt()).coerceIn(0, 15)
                             val l0 = ligneA(bas.position.y)
                             val t0 = tickA(bas.position.x)
-                            val tol = (vueAct * 14f / w).toInt().coerceAtLeast(pasGrille / 2) // ~14 px
+                            val tol = (vueAct * 14f / w).toInt().coerceAtLeast(pasAct / 2) // ~14 px
                             // Note touchée : même ligne, entre son début (moins une marge) et sa fin
                             val touchee = s.notes.lastOrNull { n ->
                                 ligneDe(projet, etat, n) == l0 && t0 >= n.tick - tol && t0 <= n.tick + maxOf(n.longueur, tol)
@@ -992,12 +995,12 @@ private fun ColumnScope.PageGrille(projet: Projet, etat: EtatUi) {
                                 if (deplace) {
                                     if (origine.isNotEmpty()) {
                                         // Déplacer la note (ou la sélection), aimantée sur la grille
-                                        val dt = (dx / w * vueAct / pasGrille).roundToInt() * pasGrille
+                                        val dt = (dx / w * vueAct / pasAct).roundToInt() * pasAct
                                         val dl = -(dy / hl).roundToInt()
                                         val nouvelles = origine.map { n ->
                                             val lg = (ligneDe(projet, etat, n) + dl).coerceIn(0, 15)
                                             val (pad, accord) = cleLigne(projet, etat, lg)
-                                            n.copy(tick = (n.tick + dt).coerceIn(0, l - 1), pad = pad, accord = accord, sauterTour = -1)
+                                            n.copy(tick = (n.tick + dt).coerceIn(0, lAct - 1), pad = pad, accord = accord, sauterTour = -1)
                                         }
                                         val anciennes = courant
                                         projet.modifierSequence {
@@ -1006,9 +1009,9 @@ private fun ColumnScope.PageGrille(projet: Projet, etat: EtatUi) {
                                         }
                                         courant = nouvelles
                                         if (choisies.isNotEmpty()) { choisies.clear(); choisies.addAll(nouvelles) }
-                                    } else if (vueAct < l) {
+                                    } else if (vueAct < lAct) {
                                         // Glisser dans le vide : faire défiler
-                                        debut = (debut - (c.position.x - c.previousPosition.x) / w * vueAct).roundToInt().coerceIn(0, l - vueAct)
+                                        debut = (debut - (c.position.x - c.previousPosition.x) / w * vueAct).roundToInt().coerceIn(0, lAct - vueAct)
                                     }
                                     c.consume()
                                 }
@@ -1021,10 +1024,10 @@ private fun ColumnScope.PageGrille(projet: Projet, etat: EtatUi) {
                                     touchee != null && crayonAct -> { projet.modifierSequence(true) { notes.removeAll { it === touchee } }; choisies.removeAll { it === touchee } }
                                     touchee != null -> if (!choisies.removeAll { it === touchee }) choisies.add(touchee)
                                     crayonAct -> {
-                                        val tk = (t0 / pasGrille) * pasGrille
-                                        if (tk < l) {
-                                            projet.modifierSequence(true) { notes.add(Note(tk, pad, velNouvelle, pasGrille, -1, accord)) }
-                                            Moteur.jouerAccord(pad, velNouvelle, accord)
+                                        val tk = (t0 / pasAct) * pasAct
+                                        if (tk < lAct) {
+                                            projet.modifierSequence(true) { notes.add(Note(tk, pad, velAct, pasAct, -1, accord)) }
+                                            Moteur.jouerAccord(pad, velAct, accord)
                                         }
                                     }
                                     else -> choisies.clear()
@@ -1125,7 +1128,7 @@ private fun ColumnScope.PageGrille(projet: Projet, etat: EtatUi) {
             Bouton("Ligne", Modifier.weight(0.9f)) { choisies.clear(); choisies.addAll(s.notes.filter { ligneDe(projet, etat, it) == ligneChoisie }) }
         }
         Bouton("Quantifier", Modifier.weight(1.1f)) { projet.modifierSequence(true) { quantifierTout() }; choisies.clear() }
-        Bouton("Annuler", Modifier.weight(1f), active = projet.peutAnnuler) { projet.annuler(); choisies.clear() }
+        Bouton(if (projet.nbAnnulations > 0) "Annuler (${projet.nbAnnulations})" else "Annuler", Modifier.weight(1.2f), active = projet.peutAnnuler) { projet.annuler(); choisies.clear() }
     }
     Transport(projet, etat)
 }

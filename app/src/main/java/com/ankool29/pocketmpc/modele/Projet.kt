@@ -85,9 +85,12 @@ class Projet(private val ctx: Context) {
     val sequence get() = sequences[seqCourante]
     var versionSeq by mutableIntStateOf(0)
         private set
-    var peutAnnuler by mutableStateOf(false)
         private set
-    private var annulation: Pair<Int, List<Note>>? = null
+    /** Historique d'annulation (30 niveaux) : séquence et ses notes avant chaque opération. */
+    private val historique = ArrayDeque<Pair<Int, List<Note>>>()
+    var nbAnnulations by mutableIntStateOf(0)
+        private set
+    val peutAnnuler get() = nbAnnulations > 0
 
     /** Envoie une séquence et ses réglages au moteur audio. */
     fun publier(i: Int = seqCourante) {
@@ -157,8 +160,6 @@ class Projet(private val ctx: Context) {
     /** Change de séquence ; pendant la lecture, le changement se fait en fin de boucle. */
     fun changerSequence(i: Int) {
         seqCourante = i
-        annulation = null
-        peutAnnuler = false
         Moteur.choisirSequence(i)
         publier(i)
     }
@@ -184,16 +185,16 @@ class Projet(private val ctx: Context) {
     }
 
     fun memoriserPourAnnuler() {
-        annulation = seqCourante to sequence.notes.map { it.copy() }
-        peutAnnuler = true
+        historique.addLast(seqCourante to sequence.notes.map { it.copy() })
+        if (historique.size > 30) historique.removeFirst()
+        nbAnnulations = historique.size
     }
 
     fun annuler() {
-        val (i, a) = annulation ?: return
+        val (i, a) = historique.removeLastOrNull() ?: return
         sequences[i].notes.clear()
         sequences[i].notes.addAll(a)
-        annulation = null
-        peutAnnuler = false
+        nbAnnulations = historique.size
         publier(i)
     }
 
