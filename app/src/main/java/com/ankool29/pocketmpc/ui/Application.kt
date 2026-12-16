@@ -879,7 +879,7 @@ private fun PageMute(projet: Projet, etat: EtatUi) {
         Choix("À LA MESURE", etat.muteSync, Modifier.weight(1.6f), taille = 13) { etat.muteSync = !etat.muteSync }
     }
     if (etat.ongletMute == 0) {
-        val actives = projet.tracksActives()
+        val actives = projet.tracksActives
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Bouton("Tout rétablir", Modifier.weight(1f), couleur = Couleurs.PadVide) {
                 etat.enAttente.clear()
