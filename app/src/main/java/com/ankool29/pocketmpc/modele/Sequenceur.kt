@@ -46,7 +46,7 @@ class Sequenceur {
     var mesures = 2
     var grille = 24
     var swing = 50
-    var metronome = true
+    var metronome = 1 // 0 : non, 1 : pendant REC et le décompte, 2 : toujours
     var decompte = false
     val notes = mutableListOf<Note>()
     val longueur get() = mesures * Quantif.TICKS_MESURE

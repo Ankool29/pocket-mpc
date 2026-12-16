@@ -281,8 +281,13 @@ private fun EcranSequence(projet: Projet, etat: EtatUi) {
                 "Il s'applique en direct à toute la séquence.",
             color = Color.Gray, fontSize = 12.sp,
         )
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Métronome")
+            for ((m, nom) in listOf(0 to "Non", 1 to "En REC", 2 to "Toujours")) {
+                FilterChip(selected = s.metronome == m, onClick = { projet.modifierSequence { metronome = m } }, label = { Text(nom) })
+            }
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            FilterChip(selected = s.metronome, onClick = { projet.modifierSequence { metronome = !metronome } }, label = { Text("Métronome") })
             FilterChip(selected = s.decompte, onClick = { projet.modifierSequence { decompte = !decompte } }, label = { Text("Décompte avant REC") })
         }
 

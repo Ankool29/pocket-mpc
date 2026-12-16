@@ -185,7 +185,7 @@ std::vector<int16_t> Moteur::rendreHorsLigne(bool modeSongExport, int tours, flo
     std::vector<int16_t> res;
     const Song* so = song.load();
     if (modeSongExport && (!so || so->etapes.empty())) return res;
-    metronome.store(false);
+    metronome.store(0);
     enregistrement.store(false);
     modeSong.store(modeSongExport);
     toursRestants = modeSongExport ? -1 : std::max(1, tours);
@@ -389,7 +389,8 @@ void Moteur::avancerTick(float fs) {
 // Un tick de séquence vient d'être atteint.
 void Moteur::tick(int64_t t, float fs) {
     avancerTick(fs);
-    if (metronome.load() && t % PPQN == 0) {
+    const int m = metronome.load();
+    if ((m == 2 || (m == 1 && (t < 0 || enregistrement.load()))) && t % PPQN == 0) {
         bool fort = t % TICKS_MESURE == 0;
         lancerVoix(fort ? clicFort.get() : clicFaible.get(), -1, t < 0 ? 0.6f : 0.45f, 0.f, 0.f, 0.f, 1.f, fs);
     }

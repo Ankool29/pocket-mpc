@@ -259,7 +259,7 @@ JNIEXPORT void JNICALL FN(choisirSequence)(JNIEnv*, jobject, jint i) { gMoteur.c
 JNIEXPORT void JNICALL FN(demarrerLecture)(JNIEnv*, jobject, jboolean decompte) { gMoteur.demarrerLecture(decompte); }
 JNIEXPORT void JNICALL FN(arreterLecture)(JNIEnv*, jobject) { gMoteur.arreterLecture(); }
 JNIEXPORT void JNICALL FN(definirEnregistrement)(JNIEnv*, jobject, jboolean v) { gMoteur.definirEnregistrement(v); }
-JNIEXPORT void JNICALL FN(definirMetronome)(JNIEnv*, jobject, jboolean v) { gMoteur.definirMetronome(v); }
+JNIEXPORT void JNICALL FN(definirMetronome)(JNIEnv*, jobject, jint v) { gMoteur.definirMetronome(v); }
 JNIEXPORT void JNICALL FN(definirRepeat)(JNIEnv*, jobject, jint grille) { gMoteur.definirRepeat(grille); }
 JNIEXPORT void JNICALL FN(repeatDebut)(JNIEnv*, jobject, jint voie, jint pad, jfloat vel, jfloat accord) {
     gMoteur.repeatDebut(voie, pad, vel, accord);

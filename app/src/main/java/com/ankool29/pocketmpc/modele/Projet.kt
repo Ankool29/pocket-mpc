@@ -306,7 +306,7 @@ class Projet(private val ctx: Context) {
         val notes = JSONArray()
         for (n in s.notes) notes.put(JSONArray().put(n.tick).put(n.pad).put(n.velocite.toDouble()).put(n.longueur).put(n.accord.toDouble()))
         return JSONObject().put("bpm", s.bpm.toDouble()).put("mesures", s.mesures).put("grille", s.grille)
-            .put("swing", s.swing).put("metronome", s.metronome).put("decompte", s.decompte).put("notes", notes)
+            .put("swing", s.swing).put("clic", s.metronome).put("decompte", s.decompte).put("notes", notes)
     }
 
     private fun depuisJson(js: JSONObject, s: Sequenceur) {
@@ -314,7 +314,7 @@ class Projet(private val ctx: Context) {
         s.mesures = js.optInt("mesures", 2)
         s.grille = js.optInt("grille", 24)
         s.swing = js.optInt("swing", 50)
-        s.metronome = js.optBoolean("metronome", true)
+        s.metronome = if (js.has("clic")) js.optInt("clic", 1) else if (js.optBoolean("metronome", true)) 1 else 0
         s.decompte = js.optBoolean("decompte", false)
         val n = js.optJSONArray("notes") ?: return
         for (i in 0 until n.length()) {

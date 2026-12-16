@@ -168,7 +168,7 @@ public:
     void demarrerLecture(bool decompte);
     void arreterLecture();
     void definirEnregistrement(bool v) { enregistrement.store(v); }
-    void definirMetronome(bool v) { metronome.store(v); }
+    void definirMetronome(int mode) { metronome.store(mode); }
     void definirRepeat(int grille) { repeatGrille.store(std::max(1, grille)); }
     void repeatDebut(int voie, int pad, float velocite, float accord);
     void repeatFin(int voie);
@@ -222,7 +222,8 @@ private:
     FileSPSC<Evenement, 1024> file;
     FileSPSC<Frappe, 1024> frappes;
     std::atomic<uint64_t> compteur{0};
-    std::atomic<bool> enregistrement{false}, metronome{true}, modeSong{false};
+    std::atomic<bool> enregistrement{false}, modeSong{false};
+    std::atomic<int> metronome{1};  // 0 : non, 1 : pendant REC et le décompte, 2 : toujours
     std::atomic<int> repeatGrille{24}, seqDemandee{0};
     std::atomic<float> fx[NB_FX];
     std::atomic<int64_t> tickAffiche{0}, tourAffiche{0};

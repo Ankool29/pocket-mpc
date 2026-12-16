@@ -58,7 +58,8 @@ object Moteur {
     external fun demarrerLecture(decompte: Boolean)
     external fun arreterLecture()
     external fun definirEnregistrement(actif: Boolean)
-    external fun definirMetronome(actif: Boolean)
+    /** 0 : non, 1 : pendant REC et le décompte, 2 : toujours */
+    external fun definirMetronome(mode: Int)
     /** [tick dans la boucle (négatif pendant le décompte), tour, lecture 0/1, séquence jouée, étape du Song] */
     external fun position(): LongArray
     /** 7 valeurs par frappe : tick, pad, vélocité x 1000 (-1000 au relâchement), tour, accord x 100, exacte, séquence */
