@@ -18,6 +18,9 @@ L'utilisateur n'a que son téléphone (Samsung Galaxy S25 Ultra) : pas de PC, to
 - Les tests passent avant l'APK. Ne lire que les lignes utiles des logs de CI.
 - Rien n'est testé sur un vrai téléphone par Claude : le dire à l'utilisateur.
 
+## Plan
+- `PLAN.md` : cahier des charges (écrans de la MPC, équivalents, état, ordre de réalisation). Le mettre à jour à chaque étape. Référence : manuel MPC Standalone OS v3.11.
+
 ## Structure
 - 8 tracks (drum kit ou keygroup), chacune avec 64 pads : pad global = track * 64 + banque * 16 + pad. Volume, mute, solo, rec arm par track (gain envoyé au moteur, vumètre par track).
 - Page principale : séquence, tempo (ouvre la page Tempo), track active, fader + vumètre, Mute/Solo/Rec, boutons Pads, Pad Edit, Pad Mix, Mod, FX, Édit, transport en bas. Les pages secondaires sont à retravailler une par une.

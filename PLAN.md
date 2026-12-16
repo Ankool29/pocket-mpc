@@ -1,0 +1,63 @@
+# Plan de Pocket MPC
+
+Cahier des charges de l'app, établi d'après le manuel **MPC Standalone OS v3.11** (pages citées entre parenthèses).
+On garde la logique et les noms de la MPC, mais chaque écran est adapté au téléphone : utilisable au doigt,
+textes lisibles, une chose à la fois. On ne copie pas ce qui n'a pas de sens sur un téléphone.
+
+Légende : ✅ fait · 🟡 partiel ou provisoire · ⬜ à faire · ✖ hors périmètre
+
+## Structure
+
+- **Projet** : 8 séquences (avec leur nom, tempo, longueur, quantification, swing), un Song, 8 tracks.
+- **Track** : drum kit (64 pads, 4 banques) ou keygroup (pour les futurs moteurs de synthèse).
+  Volume, mute, solo, rec arm, vélocité, longueur propre.
+- **Page principale** (Main Mode) et **pages secondaires** ouvertes par des boutons, avec retour (←, ou le geste retour).
+- Le pad choisi apparaît en haut des pages qui travaillent sur un pad, avec un menu de tous les pads et une pré-écoute.
+
+## Écrans de la MPC et leur équivalent
+
+| Mode de la MPC | Dans Pocket MPC | État | Ce qu'on garde / simplifie |
+|---|---|---|---|
+| Main Mode (111) | Page principale | ✅ | Compteur, TC, métronome, séquence (longueur, édition), track (pad, forme d'onde, vélocité, longueur, ligne de temps), fader + vumètre, Mute/Solo/Rec, transport. Pas d'automation ni de monitoring MIDI. |
+| Mixer Strips (136) | Fader + vumètre de la page principale | ✅ | Tranche de la track active seulement. |
+| Browser (139) | Page **Browser** (depuis Pad Edit → Charger) | ⬜ | Parcourir un dossier du téléphone, pré-écoute d'une touche, assigner au pad choisi, dossiers favoris. |
+| Track Mixer (143) | Page **Mixer** (appui long sur le fader) | ⬜ | Une tranche par track : volume, pan, M/S, envois. |
+| Pad Mixer (148) | Page **Pad Mix** | ✅ | Tranches par pad : fader + vumètre, pan, M/S, envois, filtre. |
+| Sounds (152) | — | ✖ | Presets de plugins. |
+| XYFX (154) | Page **XYFX** (depuis FX) | ⬜ | Pad XY plein écran sur deux paramètres d'effet, retour au relâchement. |
+| Arrange (157) | Remplacé par **Song** | 🟡 | Song simple (séquences × répétitions) : fonctionne, écran à remettre. |
+| List Edit (189) | — | ✖ | Remplacé par l'éditeur en grille. |
+| Track Edit Mode (195) | Page **Pad Edit** | 🟡 | Fait : son, début/fin avec zoom, accord fin, inversé, One-shot/Note-on/Toggle, mono/poly, groupes mute, enveloppe. À faire : boucle, couches (vélocité, cycle, aléatoire), lecture simultanée. |
+| Grid View (édition des notes) | Page **Grille** (depuis la ligne de temps) | ⬜ | Coups de la track en grille : ajouter, effacer, déplacer, vélocité. |
+| Mod Matrix (254), LFO (259) | Page **Mod** | ⬜ | LFO (forme, vitesse, synchro) vers hauteur, filtre, volume, pan ; vélocité vers filtre et hauteur ; enveloppe de filtre. |
+| Track Mute (267) | Page **Mute** (depuis Pads) | ⬜ | Grille de cases : couper/rétablir les tracks en direct. |
+| Pad Mute (271) | Page **Mute**, onglet Pads | ⬜ | Même chose pour les pads de la track. |
+| Sample Edit (278), Trim (281) | Pad Edit, onglet Son | 🟡 | Début/fin faits. Traitements à faire plus tard : normaliser, fondu, silence, extraire. |
+| Chop (292) | Page **Chop** | ✅ | Attaques, régions, manuel, vers une banque. |
+| Pad Mode (303) | Page **Pads**, option keygroup | ⬜ | Gammes et accords sur les pads, utile pour les keygroups. |
+| Next Sequence (329) | Page **Séquences** (depuis le nom de séquence) | ⬜ | Grille des 8 séquences à enchaîner en direct (en fin de boucle). |
+| Song (339) | Page **Song** | 🟡 | Moteur fait, écran masqué. |
+| Live Control, MIDI Control, Key Ranges, Pad Color, Clip Matrix (333–505) | — | ✖ | Lié au matériel ou au live avancé. |
+| Effets (inserts et envois) | Page **FX** | 🟡 | Réverbe et délai communs à toutes les tracks. À faire : effets d'insertion par track (filtre, compresseur, saturation, EQ). |
+| Sampler (enregistrement) | Page **Sampler** | ⬜ | Enregistrer au micro (ou entrée USB) directement dans un pad. |
+| Q-Links | Page **Q-Link** | 🟡 | Fonctionne, écran masqué : 4 réglages assignables. |
+| DrumSynth (452) et instruments | Tracks **keygroup** | ⬜ | Moteurs de synthèse libres : Plaits, Open303, msfa (DX7). Voir la liste dans la mémoire du projet. |
+| Pages propres à l'app | Tempo, Édit (track) | ✅ / 🟡 | Tempo : BPM, tap, quantification, swing, longueur, métronome. Édit : nom et type de la track. |
+| Export | Page FX | ✅ | WAV de la séquence, du Song, des pads. Kits .xpm pour la MPC : plus tard (il faut un fichier .xpm d'exemple). |
+
+## Ordre de réalisation
+
+1. **Browser** avec pré-écoute et assignation au pad.
+2. **Mute** : Track Mute et Pad Mute en grille.
+3. **Séquences** (Next Sequence) et retour de l'écran **Song**.
+4. **XYFX**.
+5. **Grille** : éditeur de coups.
+6. **Mixer** des tracks.
+7. **FX par track** (inserts), puis **Pad Edit** priorité 2 (boucle, couches, lecture simultanée).
+8. **Mod** : LFO, vélocité, enveloppe de filtre.
+9. **Sampler** au micro.
+10. **Keygroups** : premier moteur de synthèse (Plaits), gammes et accords sur les pads.
+11. Retour des **Q-Links**, kits **.xpm**.
+
+Chaque étape : lire les pages du manuel, proposer une liste de priorités, valider avec l'utilisateur, construire,
+puis mettre à jour ce tableau.
