@@ -42,8 +42,8 @@ Tout nouvel écran suit ces règles.
 | Track Edit Mode (195) | Page **Pad Edit** | 🟡 | Fait : son, début/fin avec zoom, accord fin, inversé, One-shot/Note-on/Toggle, mono/poly, groupes mute, enveloppe. À faire : boucle, couches (vélocité, cycle, aléatoire), lecture simultanée. |
 | Grid View (édition des notes) | Page **Grille** (depuis la ligne de temps) | ⬜ | Coups de la track en grille : ajouter, effacer, déplacer, vélocité. |
 | Mod Matrix (254), LFO (259) | Page **Mod** | ⬜ | LFO (forme, vitesse, synchro) vers hauteur, filtre, volume, pan ; vélocité vers filtre et hauteur ; enveloppe de filtre. |
-| Track Mute (267) | Page **Mute** (depuis Pads) | ⬜ | Grille de cases : couper/rétablir les tracks en direct. |
-| Pad Mute (271) | Page **Mute**, onglet Pads | ⬜ | Même chose pour les pads de la track. |
+| Track Mute (267) | Page **Mute** (bouton MUTE de la page principale) | ✅ | Grille des tracks, mode Mute ou Solo, « À la mesure », tout rétablir. |
+| Pad Mute (271) | Page **Mute**, onglet Pads | ✅ | Même chose pour les pads de la track. |
 | Sample Edit (278), Trim (281) | Pad Edit, onglet Son | 🟡 | Début/fin faits. Traitements à faire plus tard : normaliser, fondu, silence, extraire. |
 | Chop (292) | Page **Chop** | ✅ | Attaques, régions, manuel, vers une banque. |
 | Pad Mode (303) | Page **Pads**, option keygroup | ⬜ | Gammes et accords sur les pads, utile pour les keygroups. |
@@ -60,7 +60,7 @@ Tout nouvel écran suit ces règles.
 ## Ordre de réalisation
 
 1. ~~Browser~~ (fait).
-2. **Mute** : Track Mute et Pad Mute en grille.
+2. ~~Mute~~ (fait).
 3. **Séquences** (Next Sequence) et retour de l'écran **Song**.
 4. **XYFX**.
 5. **Grille** : éditeur de coups.

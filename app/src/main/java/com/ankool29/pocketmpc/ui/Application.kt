@@ -11,6 +11,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.RepeatMode
 import android.view.HapticFeedbackConstants
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -90,7 +96,7 @@ import kotlin.math.roundToInt
 /** Pages de l'application. */
 enum class Page(val titre: String) {
     PRINCIPALE(""), PADS("Pads"), TEMPO("Tempo"), PAD_EDIT("Pad Edit"), CHOP("Chop"),
-    PAD_MIX("Pad Mix"), MOD("Mod"), FX("FX"), EDIT("Édit"), BROWSER("Browser"),
+    PAD_MIX("Pad Mix"), MOD("Mod"), FX("FX"), EDIT("Édit"), BROWSER("Browser"), MUTE("Mute"),
 }
 
 class EtatUi {
@@ -112,6 +118,10 @@ class EtatUi {
     var posAbs by mutableLongStateOf(0L)
     val vu = mutableStateListOf(*Array(Projet.NB_TRACKS) { 0f }) // niveaux affichés des vumètres
     val browser = EtatBrowser()
+    var ongletMute by mutableIntStateOf(0)
+    var muteSolo by mutableStateOf(false) // la grille Mute met en solo au lieu de couper
+    var muteSync by mutableStateOf(false) // changements à la mesure suivante
+    val enAttente = mutableStateMapOf<String, () -> Unit>()
     var ongletPadEdit by mutableIntStateOf(0)
     var ongletPadMix by mutableIntStateOf(0)
 }
@@ -135,6 +145,12 @@ fun Application(projet: Projet) {
             etat.tick = pos[0]
             etat.lecture = pos[2] == 1L
             etat.seqJouee = pos[3].toInt()
+            val mesure = pos[5] / Quantif.TICKS_MESURE
+            if (etat.enAttente.isNotEmpty() && (!etat.lecture || mesure != etat.posAbs / Quantif.TICKS_MESURE)) {
+                val actions = etat.enAttente.values.toList()
+                etat.enAttente.clear()
+                actions.forEach { it() }
+            }
             etat.posAbs = pos[5]
             if (n++ % 40 == 0) etat.latence = Moteur.latenceMs()
             val niv = Moteur.niveaux()
@@ -241,7 +257,7 @@ private fun ColumnScope.PagePrincipale(projet: Projet, etat: EtatUi) {
                 Choix("SOLO", track.solo, Modifier.weight(1f).fillMaxHeight(), couleur = Color(0xFF2F8FE0), taille = 14) { track.solo = !track.solo; projet.appliquerMix() }
                 Choix("REC", track.arme, Modifier.weight(1f).fillMaxHeight(), taille = 14) { track.arme = !track.arme }
             }
-            val boutons = listOf("PADS" to Page.PADS, "PAD EDIT" to Page.PAD_EDIT, "PAD MIX" to Page.PAD_MIX, "MOD" to Page.MOD, "FX" to Page.FX, "ÉDIT" to Page.EDIT)
+            val boutons = listOf("PADS" to Page.PADS, "MUTE" to Page.MUTE, "PAD EDIT" to Page.PAD_EDIT, "PAD MIX" to Page.PAD_MIX, "MOD" to Page.MOD, "FX" to Page.FX, "ÉDIT" to Page.EDIT, "BROWSER" to Page.BROWSER)
             for (ligne in boutons.chunked(2)) {
                 Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for ((nom, page) in ligne) {
@@ -828,6 +844,7 @@ private fun ColumnScope.PageSecondaire(projet: Projet, etat: EtatUi, bib: Biblio
                 Page.FX -> PageFx(projet)
                 Page.EDIT -> PageEditTrack(projet)
                 Page.BROWSER -> PageBrowser(projet, etat, bib)
+                Page.MUTE -> PageMute(projet, etat)
                 else -> Aide("Les modulations arriveront ici.")
             }
         }
@@ -836,7 +853,142 @@ private fun ColumnScope.PageSecondaire(projet: Projet, etat: EtatUi, bib: Biblio
         Page.PAD_EDIT -> if (projet.pads[projet.padChoisi(etat)].source != null) Onglets(listOf("Son", "Lecture", "Enveloppe"), etat.ongletPadEdit) { etat.ongletPadEdit = it }
         Page.PAD_MIX -> Onglets(listOf("Mixage", "Envois", "Filtre"), etat.ongletPadMix) { etat.ongletPadMix = it }
         Page.BROWSER -> BarreBrowser(projet, etat)
+        Page.MUTE -> {
+            Onglets(listOf("Tracks", "Pads"), etat.ongletMute) { etat.ongletMute = it }
+            Transport(projet, etat)
+        }
         else -> {}
+    }
+}
+
+// ---------- Mute (Track Mute / Pad Mute) ----------
+
+/** Coupe ou rétablit tout de suite, ou à la prochaine mesure si « À LA MESURE » est actif pendant la lecture. */
+private fun programmer(etat: EtatUi, cle: String, action: () -> Unit) {
+    if (etat.muteSync && etat.lecture) {
+        if (etat.enAttente.remove(cle) == null) etat.enAttente[cle] = action
+    } else action()
+}
+
+@Composable
+private fun PageMute(projet: Projet, etat: EtatUi) {
+    var versionPads by remember { mutableIntStateOf(0) }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Choix("MUTE", !etat.muteSolo, Modifier.weight(1f), couleur = Color(0xFFE0A020), taille = 14) { etat.muteSolo = false }
+        Choix("SOLO", etat.muteSolo, Modifier.weight(1f), couleur = Color(0xFF2F8FE0), taille = 14) { etat.muteSolo = true }
+        Choix("À LA MESURE", etat.muteSync, Modifier.weight(1.6f), taille = 13) { etat.muteSync = !etat.muteSync }
+    }
+    if (etat.ongletMute == 0) {
+        val actives = projet.tracksActives()
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Bouton("Tout rétablir", Modifier.weight(1f), couleur = Couleurs.PadVide) {
+                etat.enAttente.clear()
+                projet.tracks.forEach { it.mute = false; it.solo = false }
+                projet.appliquerMix()
+            }
+        }
+        val solo = projet.tracks.any { it.solo }
+        for (ligne in actives.chunked(2)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (t in ligne) {
+                    val tr = projet.tracks[t]
+                    val entendue = !tr.mute && (!solo || tr.solo)
+                    val attente = etat.enAttente.containsKey("t$t")
+                    CaseMute(
+                        tr.nom, "Track ${t + 1}" + when { tr.solo -> " · SOLO"; tr.mute -> " · MUTE"; else -> "" },
+                        entendue, tr.solo, attente, etat.vu[t], t == projet.trackActive, Modifier.weight(1f),
+                    ) {
+                        programmer(etat, "t$t") {
+                            if (etat.muteSolo) tr.solo = !tr.solo else tr.mute = !tr.mute
+                            projet.appliquerMix()
+                        }
+                    }
+                }
+                if (ligne.size == 1) Spacer(Modifier.weight(1f))
+            }
+        }
+        Aide("Touche une track pour la couper ou la rétablir. Avec « À LA MESURE », le changement tombe au début de la mesure suivante (la case clignote en attendant).")
+    } else {
+        val t = projet.trackActive
+        val base = t * Projet.PADS_PAR_TRACK
+        if (projet.tracks[t].type == 1) {
+            Aide("Une track keygroup n'a qu'un son : utilise l'onglet Tracks.")
+            return
+        }
+        fun lire(i: Int, p: Int) = Moteur.lire(base + i, p) >= 0.5f
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Bouton("Tout rétablir", Modifier.weight(1f), couleur = Couleurs.PadVide) {
+                etat.enAttente.keys.removeAll { it.startsWith("p") }
+                for (i in 0 until Projet.PADS_PAR_TRACK) {
+                    Moteur.regler(base + i, Moteur.MUTE, 0f)
+                    Moteur.regler(base + i, Moteur.SOLO, 0f)
+                }
+                projet.appliquerSoloPads(t)
+                versionPads++
+            }
+        }
+        Banques(etat)
+        if (versionPads < 0) return // relit les pads quand on les change
+        val soloPad = (0 until Projet.PADS_PAR_TRACK).any { lire(it, Moteur.SOLO) }
+        for (lig in 0 until 4) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                for (col in 0 until 4) {
+                    val local = etat.banque * 16 + (3 - lig) * 4 + col
+                    val pad = base + local
+                    val info = projet.pads[pad]
+                    val mute = lire(local, Moteur.MUTE)
+                    val so = lire(local, Moteur.SOLO)
+                    val entendu = !mute && (!soloPad || so)
+                    CaseMute(
+                        info.nom, Projet.nomPad(pad) + when { so -> " · S"; mute -> " · M"; else -> "" },
+                        entendu && info.source != null, so, etat.enAttente.containsKey("p$pad"), 0f, false, Modifier.weight(1f), petite = true,
+                    ) {
+                        programmer(etat, "p$pad") {
+                            val p = if (etat.muteSolo) Moteur.SOLO else Moteur.MUTE
+                            Moteur.regler(pad, p, if (Moteur.lire(pad, p) >= 0.5f) 0f else 1f)
+                            if (p == Moteur.SOLO) projet.appliquerSoloPads(t)
+                            versionPads++
+                        }
+                    }
+                }
+            }
+        }
+        Aide("Pads de la track active. Une case allumée est entendue, une case sombre est coupée.")
+    }
+}
+
+/** Case de la grille Mute : allumée quand on l'entend, sombre quand elle est coupée, clignotante quand un changement attend la mesure. */
+@Composable
+private fun CaseMute(
+    nom: String, detail: String, entendue: Boolean, solo: Boolean, attente: Boolean, niveau: Float,
+    active: Boolean, modifier: Modifier, petite: Boolean = false, onClick: () -> Unit,
+) {
+    val clignote = if (attente) {
+        val anim = rememberInfiniteTransition(label = "attente")
+        anim.animateFloat(0.3f, 1f, infiniteRepeatable(tween(250), RepeatMode.Reverse), label = "a").value
+    } else 1f
+    val forme = RoundedCornerShape(10.dp)
+    val fond = when {
+        solo -> Color(0xFF2F8FE0)
+        entendue -> Couleurs.Rouge
+        else -> Couleurs.PadVide
+    }
+    Box(
+        modifier.height(if (petite) 76.dp else 92.dp).clip(forme)
+            .background(fond.copy(alpha = if (attente) clignote else 1f))
+            .border(2.dp, if (attente) Couleurs.Jaune else if (active) Color.White else Couleurs.Bord, forme)
+            .clickable(onClick = onClick).padding(8.dp),
+    ) {
+        Column(Modifier.fillMaxSize()) {
+            Text(nom, color = if (entendue || solo) Color.White else Couleurs.Texte2, fontSize = if (petite) 12.sp else 16.sp, fontWeight = FontWeight.Bold, maxLines = if (petite) 2 else 1)
+            Spacer(Modifier.weight(1f))
+            Text(detail, color = if (entendue || solo) Color.White.copy(alpha = 0.8f) else Couleurs.Texte2, fontSize = 11.sp, maxLines = 1)
+            if (!petite) {
+                Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color.Black.copy(alpha = 0.35f))) {
+                    Box(Modifier.fillMaxWidth(niveau.coerceIn(0f, 1f)).fillMaxHeight().background(Couleurs.Vert))
+                }
+            }
+        }
     }
 }
 
