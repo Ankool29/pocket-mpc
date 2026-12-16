@@ -275,6 +275,8 @@ JNIEXPORT void JNICALL FN(publierSong)(JNIEnv* env, jobject, jintArray seqs, jin
     gMoteur.publierSong(so);
 }
 JNIEXPORT void JNICALL FN(definirModeSong)(JNIEnv*, jobject, jboolean v) { gMoteur.definirModeSong(v); }
+JNIEXPORT void JNICALL FN(definirChangement)(JNIEnv*, jobject, jint m) { gMoteur.definirChangement(m); }
+JNIEXPORT void JNICALL FN(definirBoucleSong)(JNIEnv*, jobject, jint e) { gMoteur.definirBoucleSong(e); }
 JNIEXPORT void JNICALL FN(choisirSequence)(JNIEnv*, jobject, jint i) { gMoteur.choisirSequence(i); }
 JNIEXPORT void JNICALL FN(demarrerLecture)(JNIEnv*, jobject, jboolean decompte) { gMoteur.demarrerLecture(decompte); }
 JNIEXPORT void JNICALL FN(arreterLecture)(JNIEnv*, jobject) { gMoteur.arreterLecture(); }

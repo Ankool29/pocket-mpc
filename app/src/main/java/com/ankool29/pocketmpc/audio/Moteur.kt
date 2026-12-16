@@ -71,6 +71,9 @@ object Moteur {
     )
     external fun publierSong(sequences: IntArray, repetitions: IntArray)
     external fun definirModeSong(actif: Boolean)
+    /** 0 : fin de boucle, 1 : mesure suivante, 2 : tout de suite. */
+    external fun definirChangement(mode: Int)
+    external fun definirBoucleSong(etape: Int)
     external fun choisirSequence(index: Int)
     external fun demarrerLecture(decompte: Boolean)
     external fun arreterLecture()

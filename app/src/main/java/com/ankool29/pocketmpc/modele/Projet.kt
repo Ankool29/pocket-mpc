@@ -287,6 +287,33 @@ class Projet(private val ctx: Context) {
     private fun publierSong() {
         Moteur.publierSong(IntArray(song.size) { song[it].first }, IntArray(song.size) { song[it].second })
         Moteur.definirModeSong(modeSong)
+        if (boucleSong >= song.size) boucleSong = -1
+        Moteur.definirBoucleSong(boucleSong)
+        Moteur.definirChangement(changement)
+    }
+
+    /** Next Sequence : 0 fin de boucle, 1 mesure suivante, 2 tout de suite. */
+    var changement by mutableIntStateOf(0)
+        private set
+    fun reglerChangement(m: Int) { changement = m; Moteur.definirChangement(m) }
+
+    /** Étape où le Song repart après la dernière (-1 : il s'arrête). */
+    var boucleSong by mutableIntStateOf(-1)
+        private set
+    fun reglerBoucleSong(e: Int) { boucleSong = e; Moteur.definirBoucleSong(e) }
+
+    fun changerSeqEtape(i: Int, delta: Int) {
+        val (s, r) = song[i]
+        song[i] = ((s + delta + NB_SEQ) % NB_SEQ) to r
+        publierSong()
+    }
+    fun deplacerEtape(i: Int, delta: Int) {
+        val j = i + delta
+        if (j !in song.indices) return
+        val e = song.removeAt(i)
+        song.add(j, e)
+        if (boucleSong == i) boucleSong = j else if (boucleSong == j) boucleSong = i
+        publierSong()
     }
 
     fun basculerModeSong() {
@@ -295,7 +322,11 @@ class Projet(private val ctx: Context) {
     }
 
     fun ajouterEtape(seq: Int) { song.add(seq to 1); publierSong() }
-    fun retirerEtape(i: Int) { song.removeAt(i); publierSong() }
+    fun retirerEtape(i: Int) {
+        song.removeAt(i)
+        if (boucleSong == i) boucleSong = -1 else if (boucleSong > i) boucleSong--
+        publierSong()
+    }
     fun changerRepetitions(i: Int, delta: Int) {
         val (s, r) = song[i]
         song[i] = s to (r + delta).coerceIn(1, 99)
@@ -418,7 +449,7 @@ class Projet(private val ctx: Context) {
             JSONObject().put("version", 3).put("pads", tab).put("sequences", seqs)
                 .put("seqCourante", seqCourante).put("trackActive", trackActive).put("tracks", JSONArray().also { a ->
                     for (t in tracks) a.put(JSONObject().put("nom", t.nom).put("type", t.type).put("volume", t.volume.toDouble()).put("mute", t.mute).put("solo", t.solo).put("arme", t.arme).put("velocite", t.velocite.toDouble()).put("active", t.active))
-                }).put("song", so).put("fx", effets).toString(),
+                }).put("song", so).put("songBoucle", boucleSong).put("changement", changement).put("fx", effets).toString(),
         )
         val utilises = pads.mapNotNull { it.source }.filter { it.startsWith("fichier:") }.map { it.split(":")[1] }.toSet()
         dossierSons.listFiles()?.forEach { if (it.name !in utilises) it.delete() }
@@ -497,6 +528,8 @@ class Projet(private val ctx: Context) {
                 song.add(e.getInt(0).coerceIn(0, NB_SEQ - 1) to e.getInt(1).coerceIn(1, 99))
             }
         }
+        boucleSong = json.optInt("songBoucle", -1)
+        changement = json.optInt("changement", 0).coerceIn(0, 2)
         json.optJSONObject("fx")?.let { e ->
             FX_CLES.forEachIndexed { k, cle -> fx[k] = e.optDouble(cle, FX_DEFAUT[k].toDouble()).toFloat() }
         }

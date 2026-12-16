@@ -425,7 +425,11 @@ bool Moteur::finDeBoucle(float fs) {
         if (!so || so->etapes.empty() || etapeSong >= (int)so->etapes.size()) { arreterInterne(fs); return false; }
         if (++repetSong >= std::max(1, so->etapes[etapeSong].second)) {
             repetSong = 0;
-            if (++etapeSong >= (int)so->etapes.size()) { arreterInterne(fs); return false; }
+            if (++etapeSong >= (int)so->etapes.size()) {
+                const int b = boucleSong.load();
+                if (b < 0 || b >= (int)so->etapes.size()) { arreterInterne(fs); return false; }
+                etapeSong = b;
+            }
         }
         seqActive = std::clamp(so->etapes[etapeSong].first, 0, NB_SEQ - 1);
     } else {
@@ -632,6 +636,16 @@ void Moteur::rendre(float* out, int n, float fs) {
                         continuer = finDeBoucle(fs);
                         const Sequence* s2 = seqCourante();
                         L = s2 ? (double)s2->longueur : 2.0 * TICKS_MESURE;
+                    }
+                    // Next Sequence à la mesure ou tout de suite : la position dans la mesure est gardée.
+                    if (continuer && !songActif && posTicks >= 0) {
+                        const int d = seqDemandee.load(), m = modeChangement.load();
+                        if (d != seqActive && m > 0 && (m == 2 || (int64_t)std::floor(posTicks) % TICKS_MESURE == 0)) {
+                            seqActive = d;
+                            ++tour;
+                            const Sequence* s3 = seqCourante();
+                            posTicks = std::fmod(posTicks, s3 ? (double)s3->longueur : 2.0 * TICKS_MESURE);
+                        }
                     }
                     if (continuer) tick((int64_t)std::floor(posTicks), fs);
                 } else {

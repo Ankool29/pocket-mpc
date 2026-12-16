@@ -47,8 +47,8 @@ Tout nouvel écran suit ces règles.
 | Sample Edit (278), Trim (281) | Pad Edit, onglet Son | 🟡 | Début/fin faits. Traitements à faire plus tard : normaliser, fondu, silence, extraire. |
 | Chop (292) | Page **Chop** | ✅ | Attaques, régions, manuel, vers une banque. |
 | Pad Mode (303) | Page **Pads**, option keygroup | ⬜ | Gammes et accords sur les pads, utile pour les keygroups. |
-| Next Sequence (329) | Page **Séquences** (depuis le nom de séquence) | ⬜ | Grille des 8 séquences à enchaîner en direct (en fin de boucle). |
-| Song (339) | Page **Song** | 🟡 | Moteur fait, écran masqué. |
+| Next Sequence (329) | Page **Séq. / Song**, onglet Séquences | ✅ | Grille des 8 séquences, enchaînement en fin de boucle, à la mesure ou tout de suite. |
+| Song (339) | Page **Séq. / Song**, onglet Song | ✅ | Étapes (séquence × passages), réordonner, boucle sur une étape, étape en cours affichée. |
 | Live Control, MIDI Control, Key Ranges, Pad Color, Clip Matrix (333–505) | — | ✖ | Lié au matériel ou au live avancé. |
 | Effets (inserts et envois) | Page **FX** | 🟡 | Réverbe et délai communs à toutes les tracks. À faire : effets d'insertion par track (filtre, compresseur, saturation, EQ). |
 | Sampler (enregistrement) | Page **Sampler** | ⬜ | Enregistrer au micro (ou entrée USB) directement dans un pad. |
@@ -61,7 +61,7 @@ Tout nouvel écran suit ces règles.
 
 1. ~~Browser~~ (fait).
 2. ~~Mute~~ (fait).
-3. **Séquences** (Next Sequence) et retour de l'écran **Song**.
+3. ~~Séquences et Song~~ (fait).
 4. **XYFX**.
 5. **Grille** : éditeur de coups.
 6. **Mixer** des tracks.

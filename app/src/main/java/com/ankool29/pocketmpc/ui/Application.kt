@@ -96,7 +96,7 @@ import kotlin.math.roundToInt
 /** Pages de l'application. */
 enum class Page(val titre: String) {
     PRINCIPALE(""), PADS("Pads"), TEMPO("Tempo"), PAD_EDIT("Pad Edit"), CHOP("Chop"),
-    PAD_MIX("Pad Mix"), MOD("Mod"), FX("FX"), EDIT("Édit"), BROWSER("Browser"), MUTE("Mute"),
+    PAD_MIX("Pad Mix"), MOD("Mod"), FX("FX"), EDIT("Édit"), BROWSER("Browser"), MUTE("Mute"), SEQUENCES("Séquences"),
 }
 
 class EtatUi {
@@ -119,6 +119,8 @@ class EtatUi {
     val vu = mutableStateListOf(*Array(Projet.NB_TRACKS) { 0f }) // niveaux affichés des vumètres
     val browser = EtatBrowser()
     var ongletMute by mutableIntStateOf(0)
+    var ongletSeq by mutableIntStateOf(0)
+    var etapeSong by mutableIntStateOf(0)
     var muteSolo by mutableStateOf(false) // la grille Mute met en solo au lieu de couper
     var muteSync by mutableStateOf(false) // changements à la mesure suivante
     val enAttente = mutableStateMapOf<String, () -> Unit>()
@@ -145,6 +147,7 @@ fun Application(projet: Projet) {
             etat.tick = pos[0]
             etat.lecture = pos[2] == 1L
             etat.seqJouee = pos[3].toInt()
+            etat.etapeSong = pos[4].toInt()
             val mesure = pos[5] / Quantif.TICKS_MESURE
             if (etat.enAttente.isNotEmpty() && (!etat.lecture || mesure != etat.posAbs / Quantif.TICKS_MESURE)) {
                 val actions = etat.enAttente.values.toList()
@@ -257,7 +260,7 @@ private fun ColumnScope.PagePrincipale(projet: Projet, etat: EtatUi) {
                 Choix("SOLO", track.solo, Modifier.weight(1f).fillMaxHeight(), couleur = Color(0xFF2F8FE0), taille = 14) { track.solo = !track.solo; projet.appliquerMix() }
                 Choix("REC", track.arme, Modifier.weight(1f).fillMaxHeight(), taille = 14) { track.arme = !track.arme }
             }
-            val boutons = listOf("PADS" to Page.PADS, "MUTE" to Page.MUTE, "PAD EDIT" to Page.PAD_EDIT, "PAD MIX" to Page.PAD_MIX, "MOD" to Page.MOD, "FX" to Page.FX, "ÉDIT" to Page.EDIT, "BROWSER" to Page.BROWSER)
+            val boutons = listOf("PADS" to Page.PADS, "MUTE" to Page.MUTE, "PAD EDIT" to Page.PAD_EDIT, "PAD MIX" to Page.PAD_MIX, "MOD" to Page.MOD, "FX" to Page.FX, "ÉDIT" to Page.EDIT, "SÉQ. / SONG" to Page.SEQUENCES)
             for (ligne in boutons.chunked(2)) {
                 Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for ((nom, page) in ligne) {
@@ -578,7 +581,7 @@ private fun DialogueSequence(projet: Projet, fermer: () -> Unit) {
                         }
                     }
                 }
-                Aide("• = contient des coups. Le changement se fait en fin de boucle.")
+                Aide("• = contient des coups. Pendant la lecture, le changement suit le réglage de la page Séq. / Song.")
                 OutlinedTextField(
                     value = nom, onValueChange = { nom = it }, singleLine = true,
                     label = { Text("Nom de la séquence ${projet.seqCourante + 1}") },
@@ -845,6 +848,7 @@ private fun ColumnScope.PageSecondaire(projet: Projet, etat: EtatUi, bib: Biblio
                 Page.EDIT -> PageEditTrack(projet)
                 Page.BROWSER -> PageBrowser(projet, etat, bib)
                 Page.MUTE -> PageMute(projet, etat)
+                Page.SEQUENCES -> PageSequences(projet, etat)
                 else -> Aide("Les modulations arriveront ici.")
             }
         }
@@ -853,11 +857,78 @@ private fun ColumnScope.PageSecondaire(projet: Projet, etat: EtatUi, bib: Biblio
         Page.PAD_EDIT -> if (projet.pads[projet.padChoisi(etat)].source != null) Onglets(listOf("Son", "Lecture", "Enveloppe"), etat.ongletPadEdit) { etat.ongletPadEdit = it }
         Page.PAD_MIX -> Onglets(listOf("Mixage", "Envois", "Filtre"), etat.ongletPadMix) { etat.ongletPadMix = it }
         Page.BROWSER -> BarreBrowser(projet, etat)
+        Page.SEQUENCES -> {
+            Onglets(listOf("Séquences", "Song"), etat.ongletSeq) { etat.ongletSeq = it }
+            Transport(projet, etat)
+        }
         Page.MUTE -> {
             Onglets(listOf("Tracks", "Pads"), etat.ongletMute) { etat.ongletMute = it }
             Transport(projet, etat)
         }
         else -> {}
+    }
+}
+
+// ---------- Séquences (Next Sequence) et Song ----------
+
+@Composable
+private fun PageSequences(projet: Projet, etat: EtatUi) {
+    if (etat.ongletSeq == 0) {
+        Titre("Enchaîner la séquence choisie")
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("Fin de boucle", "Mesure", "Tout de suite").forEachIndexed { i, nom ->
+                Choix(nom, projet.changement == i, Modifier.weight(1f), taille = 13) { projet.reglerChangement(i) }
+            }
+        }
+        if (projet.modeSong) Aide("Le mode Song est actif : c'est lui qui choisit les séquences. Coupe-le dans l'onglet Song pour enchaîner à la main.")
+        for (ligne in (0 until Projet.NB_SEQ).chunked(2)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (i in ligne) {
+                    val s = projet.sequences[i]
+                    val jouee = if (etat.lecture) etat.seqJouee == i else projet.seqCourante == i
+                    val attente = etat.lecture && !projet.modeSong && projet.seqCourante == i && etat.seqJouee != i
+                    CaseMute(
+                        projet.nomSequence(i), "${i + 1} · ${s.mesures} mes. · ${s.bpm.roundToInt()} BPM" + if (s.notes.isEmpty()) " · vide" else "",
+                        jouee, false, attente, 0f, projet.seqCourante == i, Modifier.weight(1f), vumetre = false,
+                    ) { projet.changerSequence(i) }
+                }
+            }
+        }
+        Aide("Pendant la lecture, touche une séquence : elle clignote, puis prend le relais selon le réglage du haut. La séquence choisie est aussi celle qu'on modifie sur la page principale.")
+    } else {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Choix(if (projet.modeSong) "MODE SONG : OUI" else "MODE SONG : NON", projet.modeSong, Modifier.weight(1f), taille = 14) { projet.basculerModeSong() }
+            val total = projet.song.sumOf { (s, r) -> projet.sequences[s].mesures * r }
+            Text("$total mesures", color = Couleurs.Cyan, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+        }
+        if (projet.song.isEmpty()) Aide("Le Song est vide. Ajoute des étapes : chaque étape joue une séquence un certain nombre de fois.")
+        projet.song.forEachIndexed { i, (s, r) ->
+            val enCours = etat.lecture && projet.modeSong && etat.etapeSong == i
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(if (enCours) Couleurs.RougeSombre else Couleurs.Pad)
+                    .border(2.dp, if (projet.boucleSong == i) Couleurs.Jaune else Color.Transparent, RoundedCornerShape(10.dp)).padding(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("${i + 1}", color = Couleurs.Texte2, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(26.dp))
+                    Bouton("◀", Modifier.width(44.dp)) { projet.changerSeqEtape(i, -1) }
+                    Text("${s + 1} · ${projet.nomSequence(s)}", color = Couleurs.Texte, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f))
+                    Bouton("▶", Modifier.width(44.dp)) { projet.changerSeqEtape(i, 1) }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Bouton("−", Modifier.width(44.dp)) { projet.changerRepetitions(i, -1) }
+                    Text("×$r", color = Couleurs.Cyan, fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(44.dp))
+                    Bouton("+", Modifier.width(44.dp)) { projet.changerRepetitions(i, 1) }
+                    Spacer(Modifier.weight(1f))
+                    Choix("↻", projet.boucleSong == i, Modifier.width(48.dp), taille = 16) { projet.reglerBoucleSong(if (projet.boucleSong == i) -1 else i) }
+                    Bouton("↑", Modifier.width(44.dp), active = i > 0) { projet.deplacerEtape(i, -1) }
+                    Bouton("↓", Modifier.width(44.dp), active = i < projet.song.lastIndex) { projet.deplacerEtape(i, 1) }
+                    Bouton("✕", Modifier.width(44.dp), couleur = Couleurs.PadVide) { projet.retirerEtape(i) }
+                }
+            }
+        }
+        Bouton("+ Étape (séquence ${projet.seqCourante + 1})", Modifier.fillMaxWidth(), couleur = Couleurs.RougeSombre) { projet.ajouterEtape(projet.seqCourante) }
+        Aide("◀ ▶ change la séquence d'une étape, − + son nombre de passages. ↻ marque l'étape où le Song repart après la dernière (sinon il s'arrête). Avec le mode Song, PLAY joue le Song depuis le début ; l'export WAV du Song est dans FX.")
     }
 }
 
@@ -961,7 +1032,7 @@ private fun PageMute(projet: Projet, etat: EtatUi) {
 @Composable
 private fun CaseMute(
     nom: String, detail: String, entendue: Boolean, solo: Boolean, attente: Boolean, niveau: Float,
-    active: Boolean, modifier: Modifier, petite: Boolean = false, onClick: () -> Unit,
+    active: Boolean, modifier: Modifier, petite: Boolean = false, vumetre: Boolean = !petite, onClick: () -> Unit,
 ) {
     val clignote = if (attente) {
         val anim = rememberInfiniteTransition(label = "attente")
@@ -983,7 +1054,7 @@ private fun CaseMute(
             Text(nom, color = if (entendue || solo) Color.White else Couleurs.Texte2, fontSize = if (petite) 12.sp else 16.sp, fontWeight = FontWeight.Bold, maxLines = if (petite) 2 else 1)
             Spacer(Modifier.weight(1f))
             Text(detail, color = if (entendue || solo) Color.White.copy(alpha = 0.8f) else Couleurs.Texte2, fontSize = 11.sp, maxLines = 1)
-            if (!petite) {
+            if (vumetre) {
                 Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color.Black.copy(alpha = 0.35f))) {
                     Box(Modifier.fillMaxWidth(niveau.coerceIn(0f, 1f)).fillMaxHeight().background(Couleurs.Vert))
                 }

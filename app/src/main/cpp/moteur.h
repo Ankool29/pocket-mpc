@@ -176,6 +176,10 @@ public:
     void publierSequence(int index, std::shared_ptr<Sequence> s);
     void publierSong(std::shared_ptr<Song> s);
     void definirModeSong(bool v) { modeSong.store(v); }
+    // Quand la séquence demandée remplace celle qui joue : 0 fin de boucle, 1 mesure suivante, 2 tout de suite.
+    void definirChangement(int m) { modeChangement.store(std::clamp(m, 0, 2)); }
+    // Étape où le Song repart après la dernière (-1 : il s'arrête).
+    void definirBoucleSong(int e) { boucleSong.store(e); }
     void choisirSequence(int i) { seqDemandee.store(std::clamp(i, 0, NB_SEQ - 1)); }
     void demarrerLecture(bool decompte);
     void arreterLecture();
@@ -248,7 +252,7 @@ private:
     std::atomic<uint64_t> compteur{0};
     std::atomic<bool> enregistrement{false}, modeSong{false};
     std::atomic<int> metronome{1};  // 0 : non, 1 : pendant REC et le décompte, 2 : toujours
-    std::atomic<int> repeatGrille{24}, seqDemandee{0};
+    std::atomic<int> repeatGrille{24}, seqDemandee{0}, modeChangement{0}, boucleSong{-1};
     std::atomic<float> fx[NB_FX];
     std::atomic<float> gainTrack[NB_TRACKS], picTrack[NB_TRACKS], velTrack[NB_TRACKS];
     std::atomic<int64_t> absAffiche{0};
