@@ -64,6 +64,22 @@ class SequenceurTest {
     }
 
     @Test
+    fun operationsDeSequence() {
+        val s = Sequenceur() // 2 mesures = 768 ticks
+        s.notes.add(Note(0, 1, 1f))
+        s.notes.add(Note(100, 65, 1f)) // pad 1 de la track 2
+        s.doublerLongueur()
+        assertEquals(4, s.mesures)
+        assertEquals(listOf(0, 100, 768, 868), s.notes.map { it.tick })
+        s.diviserLongueur()
+        assertEquals(2, s.mesures)
+        s.copierCoupsTrack(1, 2)
+        assertEquals(2, s.notes.count { it.pad == 129 })
+        s.effacerTrack(1)
+        assertTrue(s.notes.none { it.pad / 64 == 1 })
+    }
+
+    @Test
     fun quantifierTout() {
         val s = Sequenceur()
         s.notes.add(Note(23, 0, 1f))

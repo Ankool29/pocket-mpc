@@ -146,56 +146,69 @@ fun Application(projet: Projet) {
 
 @Composable
 private fun ColumnScope.PagePrincipale(projet: Projet, etat: EtatUi) {
-    projet.versionSeq // relit nom et tempo à chaque modification
+    projet.versionSeq // relit nom, longueur et tempo à chaque modification
     var dialogueSeq by remember { mutableStateOf(false) }
     var dialogueTrack by remember { mutableStateOf(false) }
+    var editSeq by remember { mutableStateOf(false) }
+    var editTrack by remember { mutableStateOf(false) }
     val track = projet.tracks[projet.trackActive]
+    val s = projet.sequence
     val seqAffichee = if (etat.lecture) etat.seqJouee else projet.seqCourante
 
-    // Séquence et tempo
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Column(Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(Couleurs.Panneau).clickable { dialogueSeq = true }.padding(12.dp)) {
-            Titre("Séquence ${seqAffichee + 1}")
-            Text(projet.nomSequence(seqAffichee), color = Couleurs.Texte, fontSize = 24.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-        }
-        Column(
-            Modifier.clip(RoundedCornerShape(12.dp)).background(Couleurs.Panneau).clickable { etat.page = Page.TEMPO }.padding(horizontal = 16.dp, vertical = 12.dp),
-            horizontalAlignment = Alignment.End,
-        ) {
-            Titre("Tempo")
-            Text("${projet.sequence.bpm.roundToInt()}", color = Couleurs.Texte, fontSize = 28.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
-        }
-    }
+    BarreHaut(projet, etat)
 
-    // Track active
+    // Séquence : nom, longueur, tempo, édition
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Couleurs.Panneau).padding(10.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Row(Modifier.weight(1f).clickable { dialogueTrack = true }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            IconeTrack(track.type, Modifier.size(44.dp))
-            Column {
-                Text(track.nom, color = Couleurs.Texte, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                Text("Track ${projet.trackActive + 1}/${Projet.NB_TRACKS} · ${NOMS_TYPES[track.type]}", color = Couleurs.Texte2, fontSize = 14.sp)
-            }
+        Column(Modifier.weight(1f).clickable { dialogueSeq = true }) {
+            Titre("Séquence ${seqAffichee + 1}")
+            Text(projet.nomSequence(seqAffichee), color = Couleurs.Texte, fontSize = 21.sp, fontWeight = FontWeight.Bold, maxLines = 1)
         }
-        Bouton("◀", Modifier.width(50.dp)) { projet.trackActive = (projet.trackActive + Projet.NB_TRACKS - 1) % Projet.NB_TRACKS }
-        Bouton("▶", Modifier.width(50.dp)) { projet.trackActive = (projet.trackActive + 1) % Projet.NB_TRACKS }
+        MenuValeur("${s.mesures} MES.", listOf(1, 2, 4, 8, 16).map { "$it mesure${if (it > 1) "s" else ""}" to it }, actif = false) { m ->
+            projet.modifierSequence { mesures = m }
+        }
+        Column(Modifier.clickable { etat.page = Page.TEMPO }.padding(horizontal = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("BPM", color = Couleurs.Texte2, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            Text("${s.bpm.roundToInt()}", color = Couleurs.Texte, fontSize = 24.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+        }
+        Bouton("✎", Modifier.width(48.dp)) { editSeq = true }
+    }
+
+    // Track : nom, type, pad choisi et sa forme d'onde
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Couleurs.Panneau).padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.weight(1f).clickable { dialogueTrack = true }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                IconeTrack(track.type, Modifier.size(38.dp))
+                Column {
+                    Text(track.nom, color = Couleurs.Texte, fontSize = 19.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    Text("Track ${projet.trackActive + 1}/${Projet.NB_TRACKS} · ${NOMS_TYPES[track.type]}", color = Couleurs.Texte2, fontSize = 13.sp)
+                }
+            }
+            Bouton("◀", Modifier.width(46.dp)) { projet.trackActive = (projet.trackActive + Projet.NB_TRACKS - 1) % Projet.NB_TRACKS }
+            Bouton("▶", Modifier.width(46.dp)) { projet.trackActive = (projet.trackActive + 1) % Projet.NB_TRACKS }
+            Bouton("✎", Modifier.width(46.dp)) { editTrack = true }
+        }
+        if (track.type == 0) SelecteurPad(projet, etat)
+        ApercuPad(projet, etat)
     }
 
     // Fader et vumètre à gauche, commandes de la track à droite
     Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        FaderVumetre(
-            track.volume, etat.vu[projet.trackActive],
-            Modifier.width(104.dp).fillMaxHeight(),
-        ) { track.volume = it; projet.appliquerMix() }
-        Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Choix("MUTE", track.mute, Modifier.weight(1f).height(56.dp), couleur = Color(0xFFE0A020), taille = 14) { track.mute = !track.mute; projet.appliquerMix() }
-                Choix("SOLO", track.solo, Modifier.weight(1f).height(56.dp), couleur = Color(0xFF2F8FE0), taille = 14) { track.solo = !track.solo; projet.appliquerMix() }
-                Choix("REC", track.arme, Modifier.weight(1f).height(56.dp), taille = 14) { track.arme = !track.arme }
+        FaderVumetre(track.volume, etat.vu[projet.trackActive], Modifier.width(96.dp).fillMaxHeight()) {
+            track.volume = it
+            projet.appliquerMix()
+        }
+        Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Choix("MUTE", track.mute, Modifier.weight(1f).fillMaxHeight(), couleur = Color(0xFFE0A020), taille = 14) { track.mute = !track.mute; projet.appliquerMix() }
+                Choix("SOLO", track.solo, Modifier.weight(1f).fillMaxHeight(), couleur = Color(0xFF2F8FE0), taille = 14) { track.solo = !track.solo; projet.appliquerMix() }
+                Choix("REC", track.arme, Modifier.weight(1f).fillMaxHeight(), taille = 14) { track.arme = !track.arme }
             }
-            Position(etat)
             val boutons = listOf("PADS" to Page.PADS, "PAD EDIT" to Page.PAD_EDIT, "PAD MIX" to Page.PAD_MIX, "MOD" to Page.MOD, "FX" to Page.FX, "ÉDIT" to Page.EDIT)
             for (ligne in boutons.chunked(2)) {
                 Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -210,35 +223,169 @@ private fun ColumnScope.PagePrincipale(projet: Projet, etat: EtatUi) {
 
     if (dialogueSeq) DialogueSequence(projet) { dialogueSeq = false }
     if (dialogueTrack) DialogueTrack(projet) { dialogueTrack = false }
+    if (editSeq) DialogueEditSequence(projet) { editSeq = false }
+    if (editTrack) DialogueEditTrack(projet) { editTrack = false }
 }
 
+/** Barre du haut : compteur mesure.temps.tic, état, quantification (TC) et métronome. */
 @Composable
-private fun Position(etat: EtatUi) {
+private fun BarreHaut(projet: Projet, etat: EtatUi) {
+    val s = projet.sequence
     val t = etat.tick
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Couleurs.Panneau).padding(horizontal = 12.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(
-            when {
-                !etat.lecture -> "1.1"
-                t < 0 -> "– –"
-                else -> "${t / Quantif.TICKS_MESURE + 1}.${t % Quantif.TICKS_MESURE / Quantif.PPQN + 1}"
-            },
-            color = Couleurs.Texte, fontSize = 26.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace,
-        )
+        Column {
+            Text(
+                when {
+                    !etat.lecture -> "1.1.00"
+                    t < 0 -> "– – –"
+                    else -> "%d.%d.%02d".format(t / Quantif.TICKS_MESURE + 1, t % Quantif.TICKS_MESURE / Quantif.PPQN + 1, t % Quantif.PPQN)
+                },
+                color = if (etat.enregistrement) Couleurs.Rouge else if (etat.lecture) Couleurs.Vert else Couleurs.Texte,
+                fontSize = 24.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace,
+            )
+            Text(
+                when {
+                    etat.enregistrement && t < 0 && etat.lecture -> "DÉCOMPTE"
+                    etat.enregistrement -> "● ENREGISTREMENT"
+                    etat.lecture -> "▶ LECTURE"
+                    else -> "ARRÊT"
+                },
+                color = Couleurs.Texte2, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+            )
+        }
         Spacer(Modifier.weight(1f))
-        Text(
-            when {
-                etat.enregistrement && t < 0 && etat.lecture -> "DÉCOMPTE"
-                etat.enregistrement -> "● REC"
-                etat.lecture -> "▶ LECTURE"
-                else -> "ARRÊT"
-            },
-            color = if (etat.enregistrement) Couleurs.Rouge else if (etat.lecture) Couleurs.Vert else Couleurs.Texte2,
-            fontSize = 15.sp, fontWeight = FontWeight.Bold,
-        )
+        val nomGrille = Quantif.GRILLES.firstOrNull { it.first == s.grille }?.second ?: "?"
+        MenuValeur("TC $nomGrille", Quantif.GRILLES.map { (g, nom) -> "Timing Correct $nom" to g }, actif = s.grille != 0) { g ->
+            projet.modifierSequence { grille = g }
+        }
+        MenuValeur(
+            when (s.metronome) { 0 -> "MÉTRO"; 1 -> "MÉTRO REC"; else -> "MÉTRO ●" },
+            listOf("Métronome coupé" to 0, "Pendant REC et le décompte" to 1, "Toujours" to 2), actif = s.metronome != 0,
+        ) { m -> projet.modifierSequence { metronome = m } }
     }
+}
+
+/** Bouton qui ouvre un menu de valeurs. */
+@Composable
+private fun <T> MenuValeur(texte: String, options: List<Pair<String, T>>, actif: Boolean = true, choisir: (T) -> Unit) {
+    var ouvert by remember { mutableStateOf(false) }
+    Box {
+        Choix(texte, actif, taille = 13) { ouvert = true }
+        DropdownMenu(expanded = ouvert, onDismissRequest = { ouvert = false }, modifier = Modifier.background(Couleurs.Panneau)) {
+            for ((nom, valeur) in options) {
+                DropdownMenuItem(text = { Text(nom, color = Couleurs.Texte, fontSize = 16.sp) }, onClick = { ouvert = false; choisir(valeur) })
+            }
+        }
+    }
+}
+
+/** Forme d'onde du pad choisi (keygroup : pad A1). Glisser déplace S/E, double-tape ouvre Pad Edit. */
+@Composable
+private fun ApercuPad(projet: Projet, etat: EtatUi) {
+    val keygroup = projet.tracks[projet.trackActive].type == 1
+    val pad = if (keygroup) projet.trackActive * Projet.PADS_PAR_TRACK else projet.padChoisi(etat)
+    val v = projet.version
+    if (projet.pads[pad].source == null) {
+        Box(
+            Modifier.fillMaxWidth().height(96.dp).clip(RoundedCornerShape(8.dp)).background(Color.Black).clickable { etat.page = Page.PAD_EDIT },
+            contentAlignment = Alignment.Center,
+        ) { Text("Pad vide · touche pour charger un son", color = Couleurs.Texte2, fontSize = 15.sp) }
+        return
+    }
+    var debut by remember(pad, v) { mutableFloatStateOf(Moteur.lire(pad, Moteur.DEBUT)) }
+    var fin by remember(pad, v) { mutableFloatStateOf(Moteur.lire(pad, Moteur.FIN)) }
+    Box(Modifier.pointerInput(pad) { detectTapGestures(onDoubleTap = { etat.page = Page.PAD_EDIT }) }) {
+        FormeOndeZoom(pad, v, 0f to 1f, debut, fin, hauteur = 110) { quel, x ->
+            if (quel == 0) {
+                debut = minOf(x, fin - 0.0005f)
+                Moteur.regler(pad, Moteur.DEBUT, debut)
+            } else {
+                fin = maxOf(x, debut + 0.0005f)
+                Moteur.regler(pad, Moteur.FIN, fin)
+            }
+        }
+    }
+}
+
+@Composable
+private fun DialogueEditSequence(projet: Projet, fermer: () -> Unit) {
+    val ctx = LocalContext.current
+    AlertDialog(
+        onDismissRequest = fermer,
+        containerColor = Couleurs.Panneau,
+        title = { Text("Édition · ${projet.nomSequence(projet.seqCourante)}", color = Couleurs.Texte) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Bouton("Doubler la longueur (copie les coups)", Modifier.fillMaxWidth()) { projet.modifierSequence(memoriser = true) { doublerLongueur() }; fermer() }
+                Bouton("Diviser la longueur par deux", Modifier.fillMaxWidth()) { projet.modifierSequence(memoriser = true) { diviserLongueur() }; fermer() }
+                Bouton("Effacer tous les coups", Modifier.fillMaxWidth()) { projet.modifierSequence(memoriser = true) { effacerTout() }; fermer() }
+                Bouton("Annuler la dernière opération", Modifier.fillMaxWidth(), active = projet.peutAnnuler) { projet.annuler(); fermer() }
+                Titre("Copier vers la séquence")
+                for (ligne in (0 until Projet.NB_SEQ).chunked(4)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for (i in ligne) {
+                            Choix("${i + 1}", false, Modifier.weight(1f), active = i != projet.seqCourante) {
+                                projet.copierSequence(projet.seqCourante, i)
+                                Toast.makeText(ctx, "Copiée dans la séquence ${i + 1}", Toast.LENGTH_SHORT).show()
+                                fermer()
+                            }
+                        }
+                    }
+                }
+                Aide("La copie remplace le contenu de la séquence choisie.")
+            }
+        },
+        confirmButton = { TextButton(onClick = fermer) { Text("Fermer") } },
+    )
+}
+
+@Composable
+private fun DialogueEditTrack(projet: Projet, fermer: () -> Unit) {
+    val ctx = LocalContext.current
+    val t = projet.trackActive
+    var cible by remember { mutableIntStateOf((t + 1) % Projet.NB_TRACKS) }
+    fun message(m: String) = Toast.makeText(ctx, m, Toast.LENGTH_SHORT).show()
+    AlertDialog(
+        onDismissRequest = fermer,
+        containerColor = Couleurs.Panneau,
+        title = { Text("Édition · ${projet.tracks[t].nom}", color = Couleurs.Texte) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Bouton("Effacer les coups de la track", Modifier.fillMaxWidth()) {
+                    projet.modifierSequence(memoriser = true) { effacerTrack(t) }
+                    fermer()
+                }
+                Titre("Vers la track")
+                for (ligne in (0 until Projet.NB_TRACKS).chunked(4)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for (i in ligne) Choix("${i + 1}", cible == i, Modifier.weight(1f), active = i != t) { cible = i }
+                    }
+                }
+                val nomCible = projet.tracks[cible].nom
+                Bouton("Copier les coups vers $nomCible", Modifier.fillMaxWidth()) {
+                    projet.modifierSequence(memoriser = true) { copierCoupsTrack(t, cible) }
+                    message("Coups copiés vers $nomCible")
+                    fermer()
+                }
+                Bouton("Copier le kit vers $nomCible", Modifier.fillMaxWidth()) {
+                    projet.copierKit(t, cible)
+                    message("Kit copié vers $nomCible")
+                    fermer()
+                }
+                Bouton("Dupliquer (kit + coups) vers $nomCible", Modifier.fillMaxWidth(), couleur = Couleurs.RougeSombre) {
+                    projet.copierKit(t, cible)
+                    projet.modifierSequence(memoriser = true) { copierCoupsTrack(t, cible) }
+                    message("Track dupliquée vers $nomCible")
+                    fermer()
+                }
+                Aide("Le kit copié remplace les sons de la track choisie. Les coups copiés s'ajoutent à ceux de la séquence courante.")
+            }
+        },
+        confirmButton = { TextButton(onClick = fermer) { Text("Fermer") } },
+    )
 }
 
 /** Logo du type de track : batterie (drum kit) ou clavier (keygroup). */
@@ -710,14 +857,14 @@ private val NOMS_MODES = listOf("One-shot", "Note-on", "Toggle")
 
 /** Forme d'onde zoomable : glisser déplace le marqueur S (vert) ou E (rouge) le plus proche. */
 @Composable
-private fun FormeOndeZoom(pad: Int, version: Int, vue: Pair<Float, Float>, debut: Float, fin: Float, deplacer: (Int, Float) -> Unit) {
+private fun FormeOndeZoom(pad: Int, version: Int, vue: Pair<Float, Float>, debut: Float, fin: Float, hauteur: Int = 170, deplacer: (Int, Float) -> Unit) {
     val pics = remember(pad, version, vue) { Moteur.apercuPlage(pad, 300, vue.first, vue.second) }
     val deb by rememberUpdatedState(debut)
     val fn by rememberUpdatedState(fin)
     val vueActuelle by rememberUpdatedState(vue)
     val dep by rememberUpdatedState(deplacer)
     Canvas(
-        Modifier.fillMaxWidth().height(170.dp).clip(RoundedCornerShape(8.dp)).background(Color.Black)
+        Modifier.fillMaxWidth().height(hauteur.dp).clip(RoundedCornerShape(8.dp)).background(Color.Black)
             .pointerInput(pad, version) {
                 var poignee = 0
                 detectDragGestures(

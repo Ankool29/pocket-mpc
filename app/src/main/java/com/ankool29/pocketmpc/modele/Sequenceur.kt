@@ -41,6 +41,8 @@ object Quantif {
 }
 
 /** Séquence en boucle et ses réglages. Sans dépendance Android (testable). */
+const val PADS_PAR_TRACK = 64
+
 class Sequenceur {
     var nom = "" // vide : « Séquence N »
     var bpm = 120f
@@ -109,6 +111,26 @@ class Sequenceur {
     }
 
     fun effacerPad(pad: Int) { notes.removeAll { it.pad == pad } }
+
+    /** Double la longueur et recopie les coups de la première moitié dans la seconde. */
+    fun doublerLongueur() {
+        val l = longueur
+        val copies = notes.filter { it.tick < l }.map { it.copy(tick = it.tick + l, sauterTour = -1) }
+        notes.addAll(copies)
+        mesures = minOf(mesures * 2, 32)
+    }
+
+    /** Divise la longueur par deux (les coups au-delà sont gardés mais ne jouent plus). */
+    fun diviserLongueur() { mesures = maxOf(1, mesures / 2) }
+
+    fun effacerTrack(track: Int) { notes.removeAll { it.pad / PADS_PAR_TRACK == track } }
+
+    /** Ajoute une copie des coups de la track [src] sur la track [dst] (mêmes pads). */
+    fun copierCoupsTrack(src: Int, dst: Int) {
+        if (src == dst) return
+        val copies = notes.filter { it.pad / PADS_PAR_TRACK == src }.map { it.copy(pad = it.pad + (dst - src) * PADS_PAR_TRACK, sauterTour = -1) }
+        notes.addAll(copies)
+    }
 
     fun effacerTout() { notes.clear() }
 }

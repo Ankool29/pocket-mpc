@@ -109,6 +109,39 @@ class Projet(private val ctx: Context) {
         appliquerMix()
     }
 
+    /** Remplace le contenu de la séquence [dst] par celui de [src] (le nom de [dst] est gardé). */
+    fun copierSequence(src: Int, dst: Int) {
+        if (src == dst) return
+        val a = sequences[src]
+        sequences[dst].apply {
+            bpm = a.bpm; mesures = a.mesures; grille = a.grille; swing = a.swing
+            metronome = a.metronome; decompte = a.decompte
+            notes.clear()
+            notes.addAll(a.notes.map { it.copy(sauterTour = -1) })
+        }
+        publier(dst)
+    }
+
+    /** Copie les 64 pads (sons et réglages) de la track [src] sur la track [dst]. */
+    fun copierKit(src: Int, dst: Int) {
+        if (src == dst) return
+        for (i in 0 until PADS_PAR_TRACK) {
+            val a = src * PADS_PAR_TRACK + i
+            val b = dst * PADS_PAR_TRACK + i
+            if (pads[a].source == null) {
+                Moteur.vider(b)
+                pads[b].nom = ""
+                pads[b].source = null
+            } else {
+                Moteur.copier(a, b, Moteur.lire(a, Moteur.DEBUT), Moteur.lire(a, Moteur.FIN))
+                pads[b].nom = pads[a].nom
+                pads[b].source = pads[a].source
+            }
+        }
+        tracks[dst].type = tracks[src].type
+        version++
+    }
+
     fun nomSequence(i: Int) = sequences[i].nom.ifBlank { "Séquence ${i + 1}" }
 
     fun renommerSequence(i: Int, nom: String) {
