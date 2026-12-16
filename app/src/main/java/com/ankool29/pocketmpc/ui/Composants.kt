@@ -82,13 +82,13 @@ fun Choix(
 
 /** Bouton d'action simple. */
 @Composable
-fun Bouton(texte: String, modifier: Modifier = Modifier, couleur: Color = Couleurs.Pad, active: Boolean = true, onClick: () -> Unit) {
+fun Bouton(texte: String, modifier: Modifier = Modifier, couleur: Color = Couleurs.Pad, active: Boolean = true, taille: Int = 15, onClick: () -> Unit) {
     Box(
         modifier.heightIn(min = 46.dp).clip(Forme).background(if (active) couleur else Couleurs.PadVide)
-            .border(1.dp, Couleurs.Bord, Forme).clickable(enabled = active) { onClick() }.padding(horizontal = 14.dp),
+            .border(1.dp, Couleurs.Bord, Forme).clickable(enabled = active) { onClick() }.padding(horizontal = if (taille < 15) 4.dp else 14.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(texte, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, color = if (active) Couleurs.Texte else Couleurs.Texte2.copy(alpha = 0.4f))
+        Text(texte, fontSize = taille.sp, fontWeight = FontWeight.Bold, maxLines = 1, color = if (active) Couleurs.Texte else Couleurs.Texte2.copy(alpha = 0.4f))
     }
 }
 

@@ -58,7 +58,10 @@ Moteur::Moteur() {
     for (int i = 0; i < NB_SEQ; ++i) sequences[i].store(nullptr);
     const float fxDefaut[NB_FX] = {0.6f, 0.5f, 72.f, 0.35f, 0.8f};
     for (int i = 0; i < NB_FX; ++i) fx[i].store(fxDefaut[i]);
-    for (int t = 0; t < NB_TRACKS; ++t) { gainTrack[t].store(1.f); picTrack[t].store(0.f); velTrack[t].store(1.f); }
+    for (int t = 0; t < NB_TRACKS; ++t) {
+        gainTrack[t].store(1.f); picTrack[t].store(0.f); velTrack[t].store(1.f);
+        panTrack[t].store(0.f); revTrack[t].store(0.f); delTrack[t].store(0.f);
+    }
     clicFort = sonClic(true);
     clicFaible = sonClic(false);
     reverbe.init(48000.f);
@@ -192,6 +195,9 @@ void Moteur::copierDepuis(Moteur& src) {
     for (int i = 0; i < NB_FX; ++i) fx[i].store(src.fx[i].load());
     for (int t = 0; t < NB_TRACKS; ++t) {
         gainTrack[t].store(src.gainTrack[t].load());
+        panTrack[t].store(src.panTrack[t].load());
+        revTrack[t].store(src.revTrack[t].load());
+        delTrack[t].store(src.delTrack[t].load());
         velTrack[t].store(src.velTrack[t].load());
         soloPads[t].store(src.soloPads[t].load());
     }
@@ -523,15 +529,18 @@ void Moteur::positionPourPad(int pad, int32_t& tk, int64_t& tourPad) const {
 void Moteur::mixer(float* out, float* rev, float* del, int n, float fs) {
     for (auto& v : voix) {
         if (!v.active) continue;
-        float er = 0.f, ed = 0.f, a1 = 0.f, a2 = 0.f, a3 = 0.f, gt = 1.f, pic = 0.f;
+        float er = 0.f, ed = 0.f, a1 = 0.f, a2 = 0.f, a3 = 0.f, gt = 1.f, pic = 0.f, bG = 1.f, bD = 1.f;
         bool filtre = false;
         const int tr = v.pad >= 0 ? v.pad / PADS_PAR_TRACK : -1;
         if (v.pad >= 0) {
             gt = gainTrack[tr].load();
             // Pad Mixer : pad coupé, ou un autre pad de la track en solo
             if (params[v.pad][MUTE].load() >= 0.5f || (soloPads[tr].load() && params[v.pad][SOLO].load() < 0.5f)) gt = 0.f;
-            er = params[v.pad][ENV_REV].load();
-            ed = params[v.pad][ENV_DEL].load();
+            er = std::min(1.f, params[v.pad][ENV_REV].load() + revTrack[tr].load());
+            ed = std::min(1.f, params[v.pad][ENV_DEL].load() + delTrack[tr].load());
+            const float bal = std::clamp(panTrack[tr].load(), -1.f, 1.f);  // balance de la track
+            bG = bal > 0.f ? 1.f - bal : 1.f;
+            bD = bal < 0.f ? 1.f + bal : 1.f;
             float f = params[v.pad][FILTRE].load();
             if (f < 0.999f) {
                 filtre = true;
@@ -574,8 +583,8 @@ void Moteur::mixer(float* out, float* rev, float* del, int n, float fs) {
                     s[c] = v2;
                 }
             }
-            s[0] *= gt;
-            s[1] *= gt;
+            s[0] *= gt * bG;
+            s[1] *= gt * bD;
             pic = std::max(pic, std::max(std::fabs(s[0]), std::fabs(s[1])));
             out[2 * i] += s[0];
             out[2 * i + 1] += s[1];

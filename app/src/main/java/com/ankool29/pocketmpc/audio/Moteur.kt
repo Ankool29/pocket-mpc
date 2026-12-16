@@ -96,6 +96,7 @@ object Moteur {
     const val PADS_PAR_TRACK = 64
     /** Gain effectif de la track (volume, mute et solo appliqués). */
     external fun reglerTrack(track: Int, gain: Float)
+    external fun reglerTrackMix(track: Int, pan: Float, rev: Float, del: Float)
     /** Vélocité de la track (1 = 100 %). */
     external fun reglerVelociteTrack(track: Int, velocite: Float)
     /** Indique au moteur si un pad de la track est en solo. */

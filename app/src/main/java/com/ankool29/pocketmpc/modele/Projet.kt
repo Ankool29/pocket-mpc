@@ -29,6 +29,9 @@ class TrackInfo(n: Int) {
     var solo by mutableStateOf(false)
     var arme by mutableStateOf(true) // armée pour l'enregistrement
     var velocite by mutableStateOf(1f) // 1 = 100 %
+    var pan by mutableStateOf(0f) // balance -1..1
+    var envRev by mutableStateOf(0f)
+    var envDel by mutableStateOf(0f)
     var active by mutableStateOf(n == 1) // affichée dans le projet (New Track)
 }
 
@@ -233,6 +236,7 @@ class Projet(private val ctx: Context) {
         tracks.forEachIndexed { t, tr ->
             Moteur.reglerTrack(t, if (tr.mute || (solo && !tr.solo)) 0f else tr.volume)
             Moteur.reglerVelociteTrack(t, tr.velocite)
+            Moteur.reglerTrackMix(t, tr.pan, tr.envRev, tr.envDel)
             appliquerSoloPads(t)
         }
     }
@@ -448,7 +452,7 @@ class Projet(private val ctx: Context) {
         fichier.writeText(
             JSONObject().put("version", 3).put("pads", tab).put("sequences", seqs)
                 .put("seqCourante", seqCourante).put("trackActive", trackActive).put("tracks", JSONArray().also { a ->
-                    for (t in tracks) a.put(JSONObject().put("nom", t.nom).put("type", t.type).put("volume", t.volume.toDouble()).put("mute", t.mute).put("solo", t.solo).put("arme", t.arme).put("velocite", t.velocite.toDouble()).put("active", t.active))
+                    for (t in tracks) a.put(JSONObject().put("nom", t.nom).put("type", t.type).put("volume", t.volume.toDouble()).put("mute", t.mute).put("solo", t.solo).put("arme", t.arme).put("velocite", t.velocite.toDouble()).put("active", t.active).put("pan", t.pan.toDouble()).put("envRev", t.envRev.toDouble()).put("envDel", t.envDel.toDouble()))
                 }).put("song", so).put("songBoucle", boucleSong).put("changement", changement).put("fx", effets).toString(),
         )
         val utilises = pads.mapNotNull { it.source }.filter { it.startsWith("fichier:") }.map { it.split(":")[1] }.toSet()
@@ -519,6 +523,9 @@ class Projet(private val ctx: Context) {
                 tracks[t].solo = o.optBoolean("solo", false)
                 tracks[t].arme = o.optBoolean("arme", true)
                 tracks[t].velocite = o.optDouble("velocite", 1.0).toFloat()
+                tracks[t].pan = o.optDouble("pan", 0.0).toFloat()
+                tracks[t].envRev = o.optDouble("envRev", 0.0).toFloat()
+                tracks[t].envDel = o.optDouble("envDel", 0.0).toFloat()
                 if (o.has("active")) tracks[t].active = o.getBoolean("active")
             }
         }

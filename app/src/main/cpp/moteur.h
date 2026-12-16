@@ -191,6 +191,11 @@ public:
     void reglerFx(int i, float v) { if (i >= 0 && i < NB_FX) fx[i].store(v); }
     // Mixage des tracks : gain effectif (volume, mute et solo déjà appliqués) et crête pour le vumètre
     void reglerTrack(int t, float gain) { if (t >= 0 && t < NB_TRACKS) gainTrack[t].store(gain); }
+    // Mixer des tracks : balance (-1..1) et envois de la track, ajoutés à ceux des pads.
+    void reglerTrackMix(int t, float pan, float rev, float del) {
+        if (t < 0 || t >= NB_TRACKS) return;
+        panTrack[t].store(pan); revTrack[t].store(rev); delTrack[t].store(del);
+    }
     void reglerVelociteTrack(int t, float v) { if (t >= 0 && t < NB_TRACKS) velTrack[t].store(v); }
     int64_t positionAbs() const { return absAffiche.load(); }
     // Pad Mixer : une track a-t-elle un pad en solo, et crête de chaque pad
@@ -255,6 +260,7 @@ private:
     std::atomic<int> repeatGrille{24}, seqDemandee{0}, modeChangement{0}, boucleSong{-1};
     std::atomic<float> fx[NB_FX];
     std::atomic<float> gainTrack[NB_TRACKS], picTrack[NB_TRACKS], velTrack[NB_TRACKS];
+    std::atomic<float> panTrack[NB_TRACKS], revTrack[NB_TRACKS], delTrack[NB_TRACKS];
     std::atomic<int64_t> absAffiche{0};
     std::atomic<bool> soloPads[NB_TRACKS];
     std::atomic<float> picPad[NB_PADS];

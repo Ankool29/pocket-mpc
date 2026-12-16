@@ -97,7 +97,7 @@ import kotlin.math.roundToInt
 /** Pages de l'application. */
 enum class Page(val titre: String) {
     PRINCIPALE(""), PADS("Pads"), TEMPO("Tempo"), PAD_EDIT("Pad Edit"), CHOP("Chop"),
-    PAD_MIX("Pad Mix"), MOD("Mod"), FX("FX"), EDIT("Édit"), BROWSER("Browser"), MUTE("Mute"), SEQUENCES("Séquences"), GRILLE("Grille"),
+    PAD_MIX("Pad Mix"), MOD("Mod"), FX("FX"), EDIT("Édit"), BROWSER("Browser"), MUTE("Mute"), SEQUENCES("Séquences"), GRILLE("Grille"), MIXER("Mixer"),
 }
 
 class EtatUi {
@@ -121,6 +121,7 @@ class EtatUi {
     val browser = EtatBrowser()
     var ongletMute by mutableIntStateOf(0)
     var ongletSeq by mutableIntStateOf(0)
+    var ongletMixer by mutableIntStateOf(0)
     var etapeSong by mutableIntStateOf(0)
     var muteSolo by mutableStateOf(false) // la grille Mute met en solo au lieu de couper
     var muteSync by mutableStateOf(false) // changements à la mesure suivante
@@ -262,11 +263,11 @@ private fun ColumnScope.PagePrincipale(projet: Projet, etat: EtatUi) {
                 Choix("SOLO", track.solo, Modifier.weight(1f).fillMaxHeight(), couleur = Color(0xFF2F8FE0), taille = 14) { track.solo = !track.solo; projet.appliquerMix() }
                 Choix("REC", track.arme, Modifier.weight(1f).fillMaxHeight(), taille = 14) { track.arme = !track.arme }
             }
-            val boutons = listOf("PADS" to Page.PADS, "MUTE" to Page.MUTE, "PAD EDIT" to Page.PAD_EDIT, "PAD MIX" to Page.PAD_MIX, "MOD" to Page.MOD, "FX" to Page.FX, "ÉDIT" to Page.EDIT, "SÉQ. / SONG" to Page.SEQUENCES)
-            for (ligne in boutons.chunked(2)) {
+            val boutons = listOf("PADS" to Page.PADS, "MUTE" to Page.MUTE, "MIXER" to Page.MIXER, "PAD EDIT" to Page.PAD_EDIT, "PAD MIX" to Page.PAD_MIX, "MOD" to Page.MOD, "FX" to Page.FX, "ÉDIT" to Page.EDIT, "SONG" to Page.SEQUENCES)
+            for (ligne in boutons.chunked(3)) {
                 Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for ((nom, page) in ligne) {
-                        Bouton(nom, Modifier.weight(1f).fillMaxHeight(), couleur = if (page == Page.PADS) Couleurs.RougeSombre else Couleurs.Pad) { etat.page = page }
+                        Bouton(nom, Modifier.weight(1f).fillMaxHeight(), couleur = if (page == Page.PADS) Couleurs.RougeSombre else Couleurs.Pad, taille = 13) { etat.page = page }
                     }
                 }
             }
@@ -851,6 +852,7 @@ private fun ColumnScope.PageSecondaire(projet: Projet, etat: EtatUi, bib: Biblio
                 Page.BROWSER -> PageBrowser(projet, etat, bib)
                 Page.MUTE -> PageMute(projet, etat)
                 Page.SEQUENCES -> PageSequences(projet, etat)
+                Page.MIXER -> PageMixer(projet, etat)
                 else -> Aide("Les modulations arriveront ici.")
             }
         }
@@ -859,6 +861,10 @@ private fun ColumnScope.PageSecondaire(projet: Projet, etat: EtatUi, bib: Biblio
         Page.PAD_EDIT -> if (projet.pads[projet.padChoisi(etat)].source != null) Onglets(listOf("Son", "Lecture", "Enveloppe"), etat.ongletPadEdit) { etat.ongletPadEdit = it }
         Page.PAD_MIX -> Onglets(listOf("Mixage", "Envois", "Filtre"), etat.ongletPadMix) { etat.ongletPadMix = it }
         Page.BROWSER -> BarreBrowser(projet, etat)
+        Page.MIXER -> {
+            Onglets(listOf("Mixage", "Envois"), etat.ongletMixer) { etat.ongletMixer = it }
+            Transport(projet, etat)
+        }
         Page.SEQUENCES -> {
             Onglets(listOf("Séquences", "Song"), etat.ongletSeq) { etat.ongletSeq = it }
             Transport(projet, etat)
@@ -1945,6 +1951,67 @@ private fun PagePadMix(projet: Projet, etat: EtatUi) {
         }
     }
     Aide("Glisse pour régler, double-tape pour la valeur par défaut. Touche le nom d'un pad pour le choisir et l'écouter. Fais défiler les tranches à gauche ou à droite.")
+}
+
+// ---------- Mixer des tracks ----------
+
+@Composable
+private fun PageMixer(projet: Projet, etat: EtatUi) {
+    val onglet = etat.ongletMixer
+    val solo = projet.tracks.any { it.solo }
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        for (t in projet.tracksActives) {
+            val tr = projet.tracks[t]
+            val choisie = t == projet.trackActive
+            val forme = RoundedCornerShape(10.dp)
+            Column(
+                Modifier.width(88.dp).height(420.dp).clip(forme).background(if (choisie) Color(0xFF26262C) else Couleurs.Pad)
+                    .border(2.dp, if (choisie) Color.White else Couleurs.Bord, forme).padding(6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                // En-tête : touche pour rendre la track active
+                Column(Modifier.fillMaxWidth().clickable { projet.trackActive = t }, horizontalAlignment = Alignment.CenterHorizontally) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        IconeTrack(tr.type, Modifier.size(16.dp))
+                        Text("${t + 1}", color = Couleurs.Cyan, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Text(tr.nom, color = if (!tr.mute && (!solo || tr.solo)) Couleurs.Texte else Couleurs.Texte2, fontSize = 12.sp, maxLines = 1)
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Choix("M", tr.mute, Modifier.weight(1f), couleur = Color(0xFFE0A020), taille = 13) { tr.mute = !tr.mute; projet.appliquerMix() }
+                    Choix("S", tr.solo, Modifier.weight(1f), couleur = Color(0xFF2F8FE0), taille = 13) { tr.solo = !tr.solo; projet.appliquerMix() }
+                }
+                Choix("REC", tr.arme, Modifier.fillMaxWidth(), taille = 12) { tr.arme = !tr.arme }
+                when (onglet) {
+                    0 -> {
+                        PanMini(tr.pan) { tr.pan = it; projet.appliquerMix() }
+                        FaderVumetre(tr.volume, etat.vu[t], Modifier.fillMaxWidth().weight(1f)) { tr.volume = it; projet.appliquerMix() }
+                    }
+                    else -> Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        BarreVerticale("RÉV.", tr.envRev, 0f..1f, pourcent(tr.envRev), 0f, Modifier.weight(1f).fillMaxHeight()) { tr.envRev = it; projet.appliquerMix() }
+                        BarreVerticale("DÉL.", tr.envDel, 0f..1f, pourcent(tr.envDel), 0f, Modifier.weight(1f).fillMaxHeight()) { tr.envDel = it; projet.appliquerMix() }
+                    }
+                }
+            }
+        }
+        // Tranche générale
+        val forme = RoundedCornerShape(10.dp)
+        Column(
+            Modifier.width(88.dp).height(420.dp).clip(forme).background(Couleurs.Entete.copy(alpha = 0.35f)).border(2.dp, Couleurs.Entete, forme).padding(6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text("MASTER", color = Couleurs.Texte, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            Text("Général", color = Couleurs.Texte2, fontSize = 12.sp)
+            if (onglet == 0) {
+                val vol = projet.fx[Moteur.FX_VOLUME]
+                FaderVumetre(vol / 0.8f, projet.tracksActives.maxOfOrNull { etat.vu[it] } ?: 0f, Modifier.fillMaxWidth().weight(1f)) { projet.reglerFx(Moteur.FX_VOLUME, it * 0.8f) }
+            } else Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                BarreVerticale("RÉV.", projet.fx[Moteur.FX_REV_TAILLE], 0f..1f, pourcent(projet.fx[Moteur.FX_REV_TAILLE]), 0.6f, Modifier.weight(1f).fillMaxHeight()) { projet.reglerFx(Moteur.FX_REV_TAILLE, it) }
+                BarreVerticale("RET.", projet.fx[Moteur.FX_DEL_RETOUR], 0f..0.95f, pourcent(projet.fx[Moteur.FX_DEL_RETOUR]), 0.35f, Modifier.weight(1f).fillMaxHeight()) { projet.reglerFx(Moteur.FX_DEL_RETOUR, it) }
+            }
+        }
+    }
+    Aide(if (onglet == 0) "Une tranche par track : balance, volume et vumètre. Touche le nom pour rendre la track active. Le fader MASTER règle le volume général (0 dB = réglage d'origine)." else "Envois de la track vers la réverbe et le délai, ajoutés aux envois de chaque pad (Pad Mix). Sur MASTER : taille de la réverbe et retour du délai.")
 }
 
 // ---------- FX (provisoire : effets généraux et export) ----------

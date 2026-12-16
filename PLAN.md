@@ -33,7 +33,7 @@ Tout nouvel écran suit ces règles.
 | Main Mode (111) | Page principale | ✅ | Compteur, TC, métronome, séquence (longueur, édition), track (pad, forme d'onde, vélocité, longueur, ligne de temps), fader + vumètre, Mute/Solo/Rec, transport. Pas d'automation ni de monitoring MIDI. |
 | Mixer Strips (136) | Fader + vumètre de la page principale | ✅ | Tranche de la track active seulement. |
 | Browser (139) | Page **Browser** (depuis Pad Edit → Charger) | ✅ | Parcourir un dossier du téléphone, pré-écoute d'une touche, assigner au pad choisi, dossiers favoris. |
-| Track Mixer (143) | Page **Mixer** (appui long sur le fader) | ⬜ | Une tranche par track : volume, pan, M/S, envois. |
+| Track Mixer (143) | Page **Mixer** (bouton MIXER) | ✅ | Une tranche par track : balance, volume + vumètre, M/S/REC, envois réverbe et délai ; tranche MASTER. |
 | Pad Mixer (148) | Page **Pad Mix** | ✅ | Tranches par pad : fader + vumètre, pan, M/S, envois, filtre. |
 | Sounds (152) | — | ✖ | Presets de plugins. |
 | XYFX (154) | Page **XYFX** (depuis FX) | 🎁 bonus | Pad XY plein écran sur deux paramètres d'effet, retour au relâchement. |
@@ -63,7 +63,7 @@ Tout nouvel écran suit ces règles.
 2. ~~Mute~~ (fait).
 3. ~~Séquences et Song~~ (fait).
 4. ~~Grille~~ (fait).
-5. **Mixer** des tracks.
+5. ~~Mixer~~ (fait).
 6. **FX par track** (inserts), puis **Pad Edit** priorité 2 (boucle, couches, lecture simultanée).
 7. **Mod** : LFO, vélocité, enveloppe de filtre.
 8. **Sampler** au micro.
