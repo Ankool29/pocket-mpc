@@ -335,10 +335,10 @@ private fun BarreHaut(projet: Projet, etat: EtatUi) {
 
 /** Bouton qui ouvre un menu de valeurs. */
 @Composable
-private fun <T> MenuValeur(texte: String, options: List<Pair<String, T>>, actif: Boolean = true, choisir: (T) -> Unit) {
+private fun <T> MenuValeur(texte: String, options: List<Pair<String, T>>, actif: Boolean = true, modifier: Modifier = Modifier, choisir: (T) -> Unit) {
     var ouvert by remember { mutableStateOf(false) }
-    Box {
-        Choix(texte, actif, taille = 13) { ouvert = true }
+    Box(modifier) {
+        Choix(texte, actif, if (modifier == Modifier) Modifier else Modifier.fillMaxWidth(), taille = 13) { ouvert = true }
         DropdownMenu(expanded = ouvert, onDismissRequest = { ouvert = false }, modifier = Modifier.background(Couleurs.Panneau)) {
             for ((nom, valeur) in options) {
                 DropdownMenuItem(text = { Text(nom, color = Couleurs.Texte, fontSize = 16.sp) }, onClick = { ouvert = false; choisir(valeur) })
@@ -2104,7 +2104,7 @@ private fun PageMod(projet: Projet, etat: EtatUi) {
             }
             Bouton("▶", Modifier.width(52.dp), active = page < Mod.NB_PAGES - 1) { etat.pageMod = page + 1; edite = -1 }
         }
-        for (lig in 0 until 4) {
+        if (edite < 0) for (lig in 0 until 4) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 for (col in 0 until 4) {
                     val i = lig * 4 + col
@@ -2187,8 +2187,8 @@ private fun EditeurEncodeur(projet: Projet, etat: EtatUi, page: Int, i: Int, seq
     val e = projet.mod[page][i]
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Couleurs.Pad).padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("ENCODEUR ${i + 1} · PAGE ${page + 1}", color = Couleurs.Texte, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-            Bouton("Fermer", taille = 13) { fermer() }
+            Text("ENCODEUR ${i + 1} · PAGE ${page + 1}", color = Couleurs.Texte, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f))
+            Bouton("✓ Terminé", couleur = Couleurs.RougeSombre, taille = 13) { fermer() }
         }
         Titre("Couleur de l'anneau")
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -2236,36 +2236,41 @@ private fun EditeurCible(projet: Projet, etat: EtatUi, c: Cible, changer: (Cible
             Text(Mod.nom(projet, c), color = Couleurs.Cyan, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f))
             Bouton("✕", Modifier.width(44.dp), couleur = Couleurs.PadVide) { retirer() }
         }
-        Ligne {
-            MenuValeur(Mod.TYPES[c.type], Mod.TYPES.mapIndexed { k, n -> n to k }) { k ->
-                if (k != c.type) changer(
-                    when (k) {
-                        0 -> Cible(0, projet.padChoisi(etat), Moteur.FILTRE)
-                        1 -> Cible(1, projet.trackActive, 0)
-                        2 -> Cible(2, projet.trackActive, 0, 0)
-                        else -> Cible(3, 0)
-                    },
-                )
+        @Composable
+        fun <T> Champ(etiquette: String, texte: String, options: List<Pair<String, T>>, choisir: (T) -> Unit) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(etiquette, color = Couleurs.Texte2, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(72.dp))
+                MenuValeur(texte, options, modifier = Modifier.weight(1f), choisir = choisir)
             }
-            val t = if (c.type == 0) c.a / Projet.PADS_PAR_TRACK else c.a
-            if (c.type in 0..2) MenuValeur("Track ${t + 1}", tracks.map { "${it + 1} · ${projet.tracks[it].nom}" to it }) { nt ->
-                changer(if (c.type == 0) c.copy(a = nt * Projet.PADS_PAR_TRACK + c.a % Projet.PADS_PAR_TRACK) else c.copy(a = nt))
+        }
+        Champ("TYPE", Mod.TYPES[c.type], Mod.TYPES.mapIndexed { k, n -> n to k }) { k ->
+            if (k != c.type) changer(
+                when (k) {
+                    0 -> Cible(0, projet.padChoisi(etat), Moteur.FILTRE)
+                    1 -> Cible(1, projet.trackActive, 0)
+                    2 -> Cible(2, projet.trackActive, 0, 0)
+                    else -> Cible(3, 0)
+                },
+            )
+        }
+        val t = if (c.type == 0) c.a / Projet.PADS_PAR_TRACK else c.a
+        if (c.type in 0..2) Champ("TRACK", "${t + 1} · ${projet.tracks[t].nom}", tracks.map { "${it + 1} · ${projet.tracks[it].nom}" to it }) { nt ->
+            changer(if (c.type == 0) c.copy(a = nt * Projet.PADS_PAR_TRACK + c.a % Projet.PADS_PAR_TRACK) else c.copy(a = nt))
+        }
+        when (c.type) {
+            0 -> {
+                val base = t * Projet.PADS_PAR_TRACK
+                Champ("PAD", "${Projet.nomPad(c.a)} ${projet.pads[c.a].nom}".trim(), (0 until Projet.PADS_PAR_TRACK).map { "${Projet.nomPad(base + it)} ${projet.pads[base + it].nom}".trim() to base + it }) { changer(c.copy(a = it)) }
+                Champ("RÉGLAGE", Mod.PARAMS_PAD.firstOrNull { it.first == c.b }?.second ?: "?", Mod.PARAMS_PAD.map { it.second to it.first }) { changer(c.copy(b = it)) }
             }
-            when (c.type) {
-                0 -> {
-                    val base = t * Projet.PADS_PAR_TRACK
-                    MenuValeur(Projet.nomPad(c.a), (0 until Projet.PADS_PAR_TRACK).map { "${Projet.nomPad(base + it)} ${projet.pads[base + it].nom}".trim() to base + it }) { changer(c.copy(a = it)) }
-                    MenuValeur(Mod.PARAMS_PAD.firstOrNull { it.first == c.b }?.second ?: "?", Mod.PARAMS_PAD.map { it.second to it.first }) { changer(c.copy(b = it)) }
-                }
-                1 -> MenuValeur(Mod.PARAMS_TRACK[c.b], Mod.PARAMS_TRACK.mapIndexed { k, n -> n to k }) { changer(c.copy(b = it)) }
-                2 -> {
-                    val ins = projet.tracks[c.a].inserts
-                    MenuValeur("Insert ${c.b + 1}", (0 until 4).map { "Insert ${it + 1} · ${Inserts.NOMS[ins[it].type]}" to it }) { changer(c.copy(b = it)) }
-                    val noms = Inserts.PARAMS[ins[c.b].type]
-                    MenuValeur(noms[c.c].ifBlank { "Param. ${c.c + 1}" }, (0 until 4).map { noms[it].ifBlank { "Param. ${it + 1}" } to it }) { changer(c.copy(c = it)) }
-                }
-                else -> MenuValeur(Mod.PARAMS_GENERAL[c.a], Mod.PARAMS_GENERAL.mapIndexed { k, n -> n to k }) { changer(c.copy(a = it)) }
+            1 -> Champ("RÉGLAGE", Mod.PARAMS_TRACK[c.b], Mod.PARAMS_TRACK.mapIndexed { k, n -> n to k }) { changer(c.copy(b = it)) }
+            2 -> {
+                val ins = projet.tracks[c.a].inserts
+                Champ("INSERT", "${c.b + 1} · ${Inserts.NOMS[ins[c.b].type]}", (0 until 4).map { "${it + 1} · ${Inserts.NOMS[ins[it].type]}" to it }) { changer(c.copy(b = it)) }
+                val noms = Inserts.PARAMS[ins[c.b].type]
+                Champ("RÉGLAGE", noms[c.c].ifBlank { "Param. ${c.c + 1}" }, (0 until 4).map { noms[it].ifBlank { "Param. ${it + 1}" } to it }) { changer(c.copy(c = it)) }
             }
+            else -> Champ("RÉGLAGE", Mod.PARAMS_GENERAL[c.a], Mod.PARAMS_GENERAL.mapIndexed { k, n -> n to k }) { changer(c.copy(a = it)) }
         }
         if (c.type == 2 && projet.tracks[c.a].inserts[c.b].type == 0) Aide("Cet emplacement n'a pas encore d'effet : choisis-en un dans FX → Inserts.")
         val pl = Mod.plage(c)

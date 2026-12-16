@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
@@ -74,7 +75,7 @@ fun Choix(
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            texte, fontSize = taille.sp, fontWeight = FontWeight.Bold, maxLines = 1, textAlign = TextAlign.Center,
+            texte, fontSize = taille.sp, fontWeight = FontWeight.Bold, maxLines = 1, textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis,
             color = if (!active) Couleurs.Texte2.copy(alpha = 0.4f) else Couleurs.Texte,
         )
     }
