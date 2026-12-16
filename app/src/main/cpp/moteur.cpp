@@ -4,8 +4,45 @@
 
 namespace pm {
 
-static float valeurParDefaut(int k) { return (k == FIN || k == VOLUME) ? 1.f : 0.f; }
+static float valeurParDefaut(int k) { return (k == FIN || k == VOLUME || k == FILTRE) ? 1.f : 0.f; }
 static int64_t modulo(int64_t a, int64_t b) { int64_t r = a % b; return r < 0 ? r + b : r; }
+
+// ---------- Réverbe ----------
+
+void Reverbe::init(float fs) {
+    static const int peignes[8] = {1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617};
+    static const int passes[4] = {556, 441, 341, 225};
+    const float k = fs / 44100.f;
+    for (int i = 0; i < 8; ++i) {
+        pg[i].b.assign((size_t)(peignes[i] * k), 0.f);
+        pd[i].b.assign((size_t)((peignes[i] + 23) * k), 0.f);
+    }
+    for (int i = 0; i < 4; ++i) {
+        ag[i].b.assign((size_t)(passes[i] * k), 0.f);
+        ad[i].b.assign((size_t)((passes[i] + 23) * k), 0.f);
+    }
+}
+
+void Reverbe::traiter(const float* in, float* out, int n, float taille, float amorti) {
+    const float retour = std::clamp(taille, 0.f, 1.f) * 0.28f + 0.7f;
+    const float am = std::clamp(amorti, 0.f, 1.f) * 0.4f;
+    for (int i = 0; i < n; ++i) {
+        float x = (in[2 * i] + in[2 * i + 1]) * 0.015f;
+        float g = 0.f, d = 0.f;
+        for (int k = 0; k < 8; ++k) {
+            g += pg[k].traiter(x, retour, am);
+            d += pd[k].traiter(x, retour, am);
+        }
+        for (int k = 0; k < 4; ++k) {
+            g = ag[k].traiter(g);
+            d = ad[k].traiter(d);
+        }
+        out[2 * i] += g;
+        out[2 * i + 1] += d;
+    }
+}
+
+// ---------- Moteur ----------
 
 Moteur::Moteur() {
     for (int p = 0; p < NB_PADS; ++p) {
@@ -13,8 +50,14 @@ Moteur::Moteur() {
         relacheA[p] = -1;
         for (int k = 0; k < NB_PARAMS; ++k) params[p][k].store(valeurParDefaut(k));
     }
+    for (int i = 0; i < NB_SEQ; ++i) sequences[i].store(nullptr);
+    const float fxDefaut[NB_FX] = {0.6f, 0.5f, 72.f, 0.35f, 0.8f};
+    for (int i = 0; i < NB_FX; ++i) fx[i].store(fxDefaut[i]);
     clicFort = sonClic(true);
     clicFaible = sonClic(false);
+    reverbe.init(48000.f);
+    delG.assign(2 * 48000, 0.f);  // 2 s de délai
+    delD.assign(2 * 48000, 0.f);
 }
 
 // ---------- Fil d'interface ----------
@@ -98,15 +141,97 @@ std::shared_ptr<Echantillon> Moteur::echantillon(int pad) {
     return proprietaires[pad];
 }
 
-void Moteur::publierSequence(std::shared_ptr<Sequence> s) {
+void Moteur::publierSequence(int index, std::shared_ptr<Sequence> s) {
+    if (index < 0 || index >= NB_SEQ) return;
     std::lock_guard<std::mutex> l(verrou);
-    auto ancienne = std::move(proprioSequence);
-    proprioSequence = std::move(s);
-    sequence.store(proprioSequence.get(), std::memory_order_release);
+    auto ancienne = std::move(proprioSeq[index]);
+    proprioSeq[index] = std::move(s);
+    sequences[index].store(proprioSeq[index].get(), std::memory_order_release);
     if (ancienne) retirer(std::move(ancienne));
 }
 
+void Moteur::publierSong(std::shared_ptr<Song> s) {
+    std::lock_guard<std::mutex> l(verrou);
+    auto ancienne = std::move(proprioSong);
+    proprioSong = std::move(s);
+    song.store(proprioSong.get(), std::memory_order_release);
+    if (ancienne) retirer(std::move(ancienne));
+}
+
+// ---------- Rendu hors ligne ----------
+
+void Moteur::copierDepuis(Moteur& src) {
+    std::lock_guard<std::mutex> l(src.verrou);
+    for (int p = 0; p < NB_PADS; ++p) {
+        proprietaires[p] = src.proprietaires[p];
+        actifs[p].store(proprietaires[p].get());
+        for (int k = 0; k < NB_PARAMS; ++k) params[p][k].store(src.params[p][k].load());
+    }
+    for (int i = 0; i < NB_SEQ; ++i) {
+        proprioSeq[i] = src.proprioSeq[i];
+        sequences[i].store(proprioSeq[i].get());
+    }
+    proprioSong = src.proprioSong;
+    song.store(proprioSong.get());
+    for (int i = 0; i < NB_FX; ++i) fx[i].store(src.fx[i].load());
+    seqDemandee.store(src.seqDemandee.load());
+}
+
+static void versEntiers(const float* buf, int n, std::vector<int16_t>& res) {
+    for (int i = 0; i < 2 * n; ++i) res.push_back((int16_t)std::lround(std::clamp(buf[i], -1.f, 1.f) * 32767.f));
+}
+
+std::vector<int16_t> Moteur::rendreHorsLigne(bool modeSongExport, int tours, float fs) {
+    std::vector<int16_t> res;
+    const Song* so = song.load();
+    if (modeSongExport && (!so || so->etapes.empty())) return res;
+    metronome.store(false);
+    enregistrement.store(false);
+    modeSong.store(modeSongExport);
+    toursRestants = modeSongExport ? -1 : std::max(1, tours);
+    file.pousser({DEMARRER, -1, 0.f, -1.f, -1.f});
+    float buf[2 * BLOC_MAX];
+    const int64_t max = (int64_t)(fs * 60 * 10);  // 10 minutes au plus
+    int64_t images = 0, finQueue = -1;
+    while (images < max) {
+        rendre(buf, BLOC_MAX, fs);
+        versEntiers(buf, BLOC_MAX, res);
+        images += BLOC_MAX;
+        if (!lecture) {  // fin : on laisse sonner la réverbe et le délai
+            if (finQueue < 0) finQueue = images + (int64_t)(2.5f * fs);
+            if (images >= finQueue) break;
+        }
+    }
+    return res;
+}
+
+std::vector<int16_t> Moteur::rendrePad(int pad, float fs) {
+    std::vector<int16_t> res;
+    if (!valide(pad) || !actifs[pad].load()) return res;
+    sansEffets = true;
+    file.pousser({JOUER, pad, 1.f, -1.f, -1.f});
+    float buf[2 * BLOC_MAX];
+    const int64_t max = (int64_t)(fs * 60);
+    int64_t images = 0;
+    do {
+        rendre(buf, BLOC_MAX, fs);
+        versEntiers(buf, BLOC_MAX, res);
+        images += BLOC_MAX;
+    } while (voixActives() && images < max);
+    return res;
+}
+
 // ---------- Fil audio ----------
+
+const Sequence* Moteur::seqCourante() const {
+    return sequences[lecture ? seqActive : seqDemandee.load()].load(std::memory_order_acquire);
+}
+
+bool Moteur::voixActives() const {
+    for (const auto& v : voix)
+        if (v.active) return true;
+    return false;
+}
 
 void Moteur::lancerVoix(const Echantillon* ech, int pad, float vol, float pan, float accord, float deb, float fin, float fs) {
     if (!ech || ech->images < 2) return;
@@ -134,6 +259,7 @@ void Moteur::lancerVoix(const Echantillon* ech, int pad, float vol, float pan, f
     v->env = 1.f;
     v->pente = 0.f;
     v->relachee = false;
+    v->s1[0] = v->s1[1] = v->s2[0] = v->s2[1] = 0.f;
     v->age = ++horloge;
     v->active = true;
 }
@@ -161,19 +287,25 @@ bool Moteur::repeatsActifs() const {
     return false;
 }
 
+void Moteur::arreterInterne(float fs) {
+    lecture = false;
+    for (int p = 0; p < NB_PADS; ++p)
+        if (relacheA[p] >= 0) { relacherPad(p, fs, 0.015f); relacheA[p] = -1; }
+}
+
 void Moteur::traiterEvenements(float fs) {
     Evenement e;
-    const bool enregistre = lecture && enregistrement.load() && posTicks >= 0.0;
+    const bool enregistre = lecture && !songActif && enregistrement.load() && posTicks >= 0.0;
     while (file.tirer(e)) {
         switch (e.type) {
             case JOUER:
                 demarrerVoix(e, fs);
                 if (enregistre && e.debut < 0.f)
-                    frappes.pousser({(int32_t)std::floor(posTicks), e.pad, e.valeur, tour, e.accord, 0});
+                    frappes.pousser({(int32_t)std::floor(posTicks), e.pad, e.valeur, tour, e.accord, 0, seqActive});
                 break;
             case RELACHER:
                 relacherPad(e.pad, fs, 0.015f);
-                if (enregistre) frappes.pousser({(int32_t)std::floor(posTicks), e.pad, -1.f, tour});
+                if (enregistre) frappes.pousser({(int32_t)std::floor(posTicks), e.pad, -1.f, tour, 0.f, 0, seqActive});
                 break;
             case COUPER_PAD:  // le son va être libéré : coupure immédiate
                 for (auto& v : voix)
@@ -183,16 +315,20 @@ void Moteur::traiterEvenements(float fs) {
                 for (auto& v : voix)
                     if (v.active) { v.relachee = true; v.pente = 1.f / (0.005f * fs); }
                 break;
-            case DEMARRER:
+            case DEMARRER: {
                 lecture = true;
                 ++tour;
+                etapeSong = 0;
+                repetSong = 0;
+                const Song* so = song.load(std::memory_order_acquire);
+                songActif = modeSong.load() && so && !so->etapes.empty();
+                seqActive = songActif ? std::clamp(so->etapes[0].first, 0, NB_SEQ - 1) : seqDemandee.load();
                 // Juste avant le premier tick, pour qu'il soit joué dès le premier bloc.
-                posTicks = (e.valeur > 0.5f ? -TICKS_MESURE : 0) - 1e-7;
+                posTicks = (e.valeur > 0.5f && !songActif ? -TICKS_MESURE : 0) - 1e-7;
                 break;
+            }
             case ARRETER:
-                lecture = false;
-                for (int p = 0; p < NB_PADS; ++p)
-                    if (relacheA[p] >= 0) { relacherPad(p, fs, 0.015f); relacheA[p] = -1; }
+                arreterInterne(fs);
                 break;
             case REPEAT_DEBUT:
                 // Lecture arrêtée : l'horloge libre repart, la première répétition tombe une grille plus loin.
@@ -206,12 +342,31 @@ void Moteur::traiterEvenements(float fs) {
     }
 }
 
+// Fin de boucle : séquence suivante (Song ou séquence demandée). Renvoie faux si la lecture s'arrête.
+bool Moteur::finDeBoucle(float fs) {
+    ++tour;
+    if (toursRestants > 0 && --toursRestants == 0) { arreterInterne(fs); return false; }
+    if (songActif) {
+        const Song* so = song.load(std::memory_order_acquire);
+        if (!so || so->etapes.empty() || etapeSong >= (int)so->etapes.size()) { arreterInterne(fs); return false; }
+        if (++repetSong >= std::max(1, so->etapes[etapeSong].second)) {
+            repetSong = 0;
+            if (++etapeSong >= (int)so->etapes.size()) { arreterInterne(fs); return false; }
+        }
+        seqActive = std::clamp(so->etapes[etapeSong].first, 0, NB_SEQ - 1);
+    } else {
+        seqActive = seqDemandee.load();  // changement de séquence en fin de boucle, comme sur la MPC
+    }
+    return true;
+}
+
 // Note Repeat : joue les pads tenus sur chaque point de la grille (avec le swing de la séquence).
 void Moteur::declencherRepeats(int64_t t, float fs, bool enregistre) {
     if (!repeatsActifs()) return;
+    const Sequence* s = seqCourante();
     const int64_t g = repeatGrille.load();
-    const int64_t u = swingUnite.load();
-    const int64_t d = 2 * u * swing.load() / 100 - u;  // retard des contretemps
+    const int64_t u = s ? std::max(1, s->swingUnite) : 24;
+    const int64_t d = 2 * u * (s ? s->swing : 50) / 100 - u;  // retard des contretemps
     bool sur;
     if (d > 0 && modulo(t - d, 2 * u) == u) sur = modulo(t - d, g) == 0;  // contretemps swingué
     else sur = modulo(t, g) == 0 && !(d > 0 && modulo(t, 2 * u) == u);
@@ -220,7 +375,7 @@ void Moteur::declencherRepeats(int64_t t, float fs, bool enregistre) {
         if (!r.actif) continue;
         demarrerVoix({JOUER, r.pad, r.velocite, -1.f, -1.f, r.accord, 0}, fs);
         if (params[r.pad][MODE].load() >= 0.5f) relacheA[r.pad] = ticksAbs + std::max<int64_t>(1, g / 2);
-        if (enregistre) frappes.pousser({(int32_t)t, r.pad, r.velocite, tour, r.accord, 1});
+        if (enregistre) frappes.pousser({(int32_t)t, r.pad, r.velocite, tour, r.accord, 1, seqActive});
     }
 }
 
@@ -238,9 +393,9 @@ void Moteur::tick(int64_t t, float fs) {
         bool fort = t % TICKS_MESURE == 0;
         lancerVoix(fort ? clicFort.get() : clicFaible.get(), -1, t < 0 ? 0.6f : 0.45f, 0.f, 0.f, 0.f, 1.f, fs);
     }
-    declencherRepeats(t, fs, t >= 0 && enregistrement.load());
+    declencherRepeats(t, fs, t >= 0 && !songActif && enregistrement.load());
     if (t < 0) return;  // décompte
-    const Sequence* s = sequence.load(std::memory_order_acquire);
+    const Sequence* s = seqCourante();
     if (!s) return;
     auto it = std::lower_bound(s->notes.begin(), s->notes.end(), (int32_t)t,
                                [](const NoteSeq& n, int32_t v) { return n.tick < v; });
@@ -251,9 +406,26 @@ void Moteur::tick(int64_t t, float fs) {
     }
 }
 
-void Moteur::mixer(float* out, int n) {
+// Mélange les voix, avec le filtre de chaque pad (SVF passe-bas) et les envois vers la réverbe et le délai.
+void Moteur::mixer(float* out, float* rev, float* del, int n, float fs) {
     for (auto& v : voix) {
         if (!v.active) continue;
+        float er = 0.f, ed = 0.f, a1 = 0.f, a2 = 0.f, a3 = 0.f;
+        bool filtre = false;
+        if (v.pad >= 0) {
+            er = params[v.pad][ENV_REV].load();
+            ed = params[v.pad][ENV_DEL].load();
+            float f = params[v.pad][FILTRE].load();
+            if (f < 0.999f) {
+                filtre = true;
+                float fc = std::min(20.f * std::pow(1000.f, std::clamp(f, 0.f, 1.f)), 0.45f * fs);
+                float g = std::tan(3.14159265f * fc / fs);
+                float k = 2.f - 1.9f * std::clamp(params[v.pad][RESO].load(), 0.f, 1.f);
+                a1 = 1.f / (1.f + g * (g + k));
+                a2 = g * a1;
+                a3 = g * a2;
+            }
+        }
         const float* d = v.ech->donnees.data();
         for (int i = 0; i < n; ++i) {
             if (v.pos >= v.fin) { v.active = false; break; }
@@ -264,10 +436,39 @@ void Moteur::mixer(float* out, int n) {
             int64_t k = (int64_t)v.pos;
             float f = (float)(v.pos - (double)k);
             const float* a = d + 2 * k;
-            out[2 * i] += (a[0] + (a[2] - a[0]) * f) * v.gG * v.env;
-            out[2 * i + 1] += (a[1] + (a[3] - a[1]) * f) * v.gD * v.env;
+            float s[2] = {(a[0] + (a[2] - a[0]) * f) * v.gG * v.env, (a[1] + (a[3] - a[1]) * f) * v.gD * v.env};
+            if (filtre) {
+                for (int c = 0; c < 2; ++c) {
+                    float v3 = s[c] - v.s2[c];
+                    float v1 = a1 * v.s1[c] + a2 * v3;
+                    float v2 = v.s2[c] + a2 * v.s1[c] + a3 * v3;
+                    v.s1[c] = 2.f * v1 - v.s1[c];
+                    v.s2[c] = 2.f * v2 - v.s2[c];
+                    s[c] = v2;
+                }
+            }
+            out[2 * i] += s[0];
+            out[2 * i + 1] += s[1];
+            if (er > 0.f) { rev[2 * i] += s[0] * er; rev[2 * i + 1] += s[1] * er; }
+            if (ed > 0.f) { del[2 * i] += s[0] * ed; del[2 * i + 1] += s[1] * ed; }
             v.pos += v.pas;
         }
+    }
+}
+
+// Délai ping-pong calé sur le tempo.
+void Moteur::traiterDelai(float* out, int n, double spt) {
+    const size_t taille = delG.size();
+    const size_t t = (size_t)std::clamp(fx[DEL_TICKS].load() * spt, 1.0, (double)(taille - 1));
+    const float retour = std::clamp(fx[DEL_RETOUR].load(), 0.f, 0.95f);
+    for (int i = 0; i < n; ++i) {
+        size_t r = (delPos + taille - t) % taille;
+        float oG = delG[r], oD = delD[r];
+        delG[delPos] = (busDel[2 * i] + busDel[2 * i + 1]) * 0.5f + oD * retour;
+        delD[delPos] = oG * retour;
+        out[2 * i] += oG * 0.8f;
+        out[2 * i + 1] += oD * 0.8f;
+        if (++delPos >= taille) delPos = 0;
     }
 }
 
@@ -276,41 +477,54 @@ void Moteur::rendre(float* out, int n, float fs) {
     std::fill(out, out + 2 * n, 0.f);
     int fait = 0;
     while (fait < n) {
-        int bloc = n - fait;
+        int bloc = std::min(n - fait, BLOC_MAX);
+        const Sequence* s = seqCourante();
+        const double spt = fs * 60.0 / (std::clamp(s ? (double)s->bpm : 120.0, 20.0, 300.0) * PPQN);
         const bool libre = !lecture && repeatsActifs();
-        if (lecture || libre) {
-            // On découpe le bloc à chaque tick pour placer les notes à l'échantillon près.
-            double& pos = lecture ? posTicks : posLibre;
-            double spt = fs * 60.0 / ((double)tempo.load() * PPQN);
-            double prochain = std::floor(pos) + 1.0;
-            bloc = std::min(bloc, std::max(1, (int)std::ceil((prochain - pos) * spt)));
-            mixer(out + 2 * fait, bloc);
-            double avant = pos;
-            pos += bloc / spt;
-            if (std::floor(pos) > std::floor(avant)) {
+        double* pos = lecture ? &posTicks : (libre ? &posLibre : nullptr);
+        // On découpe le bloc à chaque tick pour placer les notes à l'échantillon près.
+        if (pos) bloc = std::min(bloc, std::max(1, (int)std::ceil((std::floor(*pos) + 1.0 - *pos) * spt)));
+        float* o = out + 2 * fait;
+        std::fill(busRev, busRev + 2 * bloc, 0.f);
+        std::fill(busDel, busDel + 2 * bloc, 0.f);
+        mixer(o, busRev, busDel, bloc, fs);
+        if (!sansEffets) {
+            reverbe.traiter(busRev, o, bloc, fx[REV_TAILLE].load(), fx[REV_AMORTI].load());
+            traiterDelai(o, bloc, spt);
+        }
+        if (pos) {
+            double avant = *pos;
+            *pos += bloc / spt;
+            if (std::floor(*pos) > std::floor(avant)) {
                 if (lecture) {
-                    const Sequence* s = sequence.load(std::memory_order_acquire);
+                    bool continuer = true;
                     double L = s ? (double)s->longueur : 2.0 * TICKS_MESURE;
-                    while (posTicks >= L) { posTicks -= L; ++tour; }
-                    tick((int64_t)std::floor(posTicks), fs);
+                    while (continuer && posTicks >= L) {
+                        posTicks -= L;
+                        continuer = finDeBoucle(fs);
+                        const Sequence* s2 = seqCourante();
+                        L = s2 ? (double)s2->longueur : 2.0 * TICKS_MESURE;
+                    }
+                    if (continuer) tick((int64_t)std::floor(posTicks), fs);
                 } else {
                     avancerTick(fs);
                     declencherRepeats((int64_t)std::floor(posLibre), fs, false);
                 }
             }
-        } else {
-            mixer(out + 2 * fait, bloc);
         }
         fait += bloc;
     }
-    // Saturation douce de sortie (linéaire jusqu'à ~0,5, plafond à 1).
+    // Volume général et saturation douce (linéaire jusqu'à ~0,5, plafond à 1).
+    const float vol = fx[VOLUME_GENERAL].load();
     for (int i = 0; i < 2 * n; ++i) {
-        float x = std::clamp(out[i] * 0.8f, -1.5f, 1.5f);
+        float x = std::clamp(out[i] * vol, -1.5f, 1.5f);
         out[i] = x - x * x * x / 6.75f;
     }
     tickAffiche.store(lecture ? (int64_t)std::floor(posTicks) : 0);
     tourAffiche.store(tour);
     lectureAffichee.store(lecture);
+    seqAffiche.store(lecture ? seqActive : seqDemandee.load());
+    etapeAffiche.store(etapeSong);
     compteur.fetch_add(1, std::memory_order_release);
 }
 

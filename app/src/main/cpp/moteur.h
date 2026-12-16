@@ -1,4 +1,5 @@
-// Moteur audio de Pocket MPC : 64 pads (4 banques x 16), 32 voix, séquenceur, Note Repeat.
+// Moteur audio de Pocket MPC : 64 pads (4 banques x 16), 32 voix, 8 séquences + Song,
+// Note Repeat, filtre par pad, réverbe et délai en envoi, rendu hors ligne (export WAV).
 // Le fil d'interface envoie des événements ; le fil audio (Oboe) les lit sans verrou.
 #pragma once
 #include <algorithm>
@@ -6,6 +7,7 @@
 #include <cstdint>
 #include <memory>
 #include <mutex>
+#include <utility>
 #include <vector>
 
 namespace pm {
@@ -13,6 +15,8 @@ namespace pm {
 constexpr int NB_PADS = 64;
 constexpr int NB_VOIX = 32;
 constexpr int NB_REPEATS = 10;           // un par doigt
+constexpr int NB_SEQ = 8;
+constexpr int BLOC_MAX = 512;
 constexpr int PPQN = 96;                 // ticks par noire
 constexpr int TICKS_MESURE = 4 * PPQN;   // mesure en 4/4
 
@@ -35,9 +39,17 @@ struct NoteSeq {
 struct Sequence {
     std::vector<NoteSeq> notes;
     int32_t longueur = 2 * TICKS_MESURE;
+    float bpm = 120.f;
+    int swingUnite = 24;
+    int swing = 50;
+};
+// Song : suite d'étapes (séquence, répétitions)
+struct Song {
+    std::vector<std::pair<int, int>> etapes;
 };
 
-enum Param { DEBUT = 0, FIN, VOLUME, PAN, ACCORD, MODE, NB_PARAMS };
+enum Param { DEBUT = 0, FIN, VOLUME, PAN, ACCORD, MODE, FILTRE, RESO, ENV_REV, ENV_DEL, NB_PARAMS };
+enum ParamFx { REV_TAILLE = 0, REV_AMORTI, DEL_TICKS, DEL_RETOUR, VOLUME_GENERAL, NB_FX };
 enum TypeEvt { JOUER = 0, RELACHER, COUPER_PAD, TOUT_COUPER, DEMARRER, ARRETER, REPEAT_DEBUT, REPEAT_FIN };
 
 struct Evenement {
@@ -58,6 +70,7 @@ struct Frappe {
     int64_t tour;
     float accord = 0.f;
     int32_t exacte = 0;  // 1 : générée par Note Repeat, déjà sur la grille
+    int32_t seq = 0;
 };
 
 // File à un producteur et un consommateur, sans verrou.
@@ -93,6 +106,7 @@ struct Voix {
     float env = 1, pente = 0;
     bool relachee = false;
     uint32_t age = 0;
+    float s1[2] = {0, 0}, s2[2] = {0, 0};  // états du filtre
 };
 
 struct Repeat {
@@ -100,6 +114,38 @@ struct Repeat {
     int pad = 0;
     float velocite = 1.f;
     float accord = 0.f;
+};
+
+// Réverbe Freeverb (Jezar, domaine public)
+class Reverbe {
+public:
+    void init(float fs);
+    void traiter(const float* entree, float* sortie, int n, float taille, float amorti);
+private:
+    struct Peigne {
+        std::vector<float> b;
+        size_t i = 0;
+        float filtre = 0;
+        float traiter(float x, float retour, float amorti) {
+            float y = b[i];
+            filtre = y * (1.f - amorti) + filtre * amorti;
+            b[i] = x + filtre * retour;
+            if (++i >= b.size()) i = 0;
+            return y;
+        }
+    };
+    struct Passe {
+        std::vector<float> b;
+        size_t i = 0;
+        float traiter(float x) {
+            float bo = b[i];
+            b[i] = x + bo * 0.5f;
+            if (++i >= b.size()) i = 0;
+            return bo - x;
+        }
+    };
+    Peigne pg[8], pd[8];
+    Passe ag[4], ad[4];
 };
 
 class Moteur {
@@ -114,21 +160,29 @@ public:
     void regler(int pad, int param, float valeur);
     float lire(int pad, int param) const;
     std::shared_ptr<Echantillon> echantillon(int pad);
-    // --- Fil d'interface : séquenceur et Note Repeat ---
-    void publierSequence(std::shared_ptr<Sequence> s);
+    // --- Fil d'interface : séquences, Song, Note Repeat, effets ---
+    void publierSequence(int index, std::shared_ptr<Sequence> s);
+    void publierSong(std::shared_ptr<Song> s);
+    void definirModeSong(bool v) { modeSong.store(v); }
+    void choisirSequence(int i) { seqDemandee.store(std::clamp(i, 0, NB_SEQ - 1)); }
     void demarrerLecture(bool decompte);
     void arreterLecture();
-    void definirTempo(float bpm) { tempo.store(std::clamp(bpm, 20.f, 300.f)); }
     void definirEnregistrement(bool v) { enregistrement.store(v); }
     void definirMetronome(bool v) { metronome.store(v); }
-    void definirSwing(int unite, int pourcent) { swingUnite.store(std::max(1, unite)); swing.store(pourcent); }
     void definirRepeat(int grille) { repeatGrille.store(std::max(1, grille)); }
     void repeatDebut(int voie, int pad, float velocite, float accord);
     void repeatFin(int voie);
+    void reglerFx(int i, float v) { if (i >= 0 && i < NB_FX) fx[i].store(v); }
     int64_t positionTick() const { return tickAffiche.load(); }
     int64_t positionTour() const { return tourAffiche.load(); }
     bool enLecture() const { return lectureAffichee.load(); }
+    int seqAffichee() const { return seqAffiche.load(); }
+    int etapeAffichee() const { return etapeAffiche.load(); }
     bool lireFrappe(Frappe& f) { return frappes.tirer(f); }
+    // --- Rendu hors ligne (sur un moteur à part, sans fil audio) ---
+    void copierDepuis(Moteur& src);
+    std::vector<int16_t> rendreHorsLigne(bool song, int tours, float fs);
+    std::vector<int16_t> rendrePad(int pad, float fs);
     // --- Fil audio ---
     void rendre(float* sortie, int images, float frequenceSortie);
 
@@ -138,40 +192,53 @@ private:
     void remplacer(int pad, std::shared_ptr<Echantillon> e);
     void retirer(std::shared_ptr<const void> p);
     void nettoyer();
+    const Sequence* seqCourante() const;
     void traiterEvenements(float fs);
     void lancerVoix(const Echantillon* ech, int pad, float vol, float pan, float accord, float deb, float fin, float fs);
     void demarrerVoix(const Evenement& e, float fs);
     void relacherPad(int pad, float fs, float duree);
-    void mixer(float* out, int n);
+    void arreterInterne(float fs);
+    bool finDeBoucle(float fs);
+    void mixer(float* out, float* rev, float* del, int n, float fs);
+    void traiterDelai(float* out, int n, double spt);
     void avancerTick(float fs);
     void tick(int64_t t, float fs);
     void declencherRepeats(int64_t t, float fs, bool enregistre);
     bool repeatsActifs() const;
+    bool voixActives() const;
 
     struct Retraite { std::shared_ptr<const void> p; uint64_t epoque; };
 
     std::atomic<const Echantillon*> actifs[NB_PADS];
     std::atomic<float> params[NB_PADS][NB_PARAMS];
     std::shared_ptr<Echantillon> proprietaires[NB_PADS];
-    std::shared_ptr<Sequence> proprioSequence;
-    std::atomic<const Sequence*> sequence{nullptr};
+    std::shared_ptr<Sequence> proprioSeq[NB_SEQ];
+    std::atomic<const Sequence*> sequences[NB_SEQ];
+    std::shared_ptr<Song> proprioSong;
+    std::atomic<const Song*> song{nullptr};
     std::shared_ptr<Echantillon> clicFort, clicFaible;
     std::vector<Retraite> retraites;
     std::mutex verrou;
     FileSPSC<Evenement, 1024> file;
     FileSPSC<Frappe, 1024> frappes;
     std::atomic<uint64_t> compteur{0};
-    std::atomic<float> tempo{120.f};
-    std::atomic<bool> enregistrement{false}, metronome{true};
-    std::atomic<int> swingUnite{24}, swing{50}, repeatGrille{24};
+    std::atomic<bool> enregistrement{false}, metronome{true}, modeSong{false};
+    std::atomic<int> repeatGrille{24}, seqDemandee{0};
+    std::atomic<float> fx[NB_FX];
     std::atomic<int64_t> tickAffiche{0}, tourAffiche{0};
     std::atomic<bool> lectureAffichee{false};
+    std::atomic<int> seqAffiche{0}, etapeAffiche{0};
 
     // Fil audio uniquement
     Voix voix[NB_VOIX];
     Repeat repeats[NB_REPEATS];
+    Reverbe reverbe;
+    std::vector<float> delG, delD;
+    size_t delPos = 0;
+    float busRev[2 * BLOC_MAX], busDel[2 * BLOC_MAX];
     uint32_t horloge = 0;
-    bool lecture = false;
+    bool lecture = false, songActif = false, sansEffets = false;
+    int seqActive = 0, etapeSong = 0, repetSong = 0, toursRestants = -1;
     double posTicks = 0;   // position dans la boucle
     double posLibre = 0;   // horloge de Note Repeat quand la lecture est arrêtée
     int64_t tour = 0, ticksAbs = 0;

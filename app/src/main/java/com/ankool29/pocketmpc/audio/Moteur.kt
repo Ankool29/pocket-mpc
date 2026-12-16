@@ -6,18 +6,31 @@ object Moteur {
         System.loadLibrary("pocketmpc")
     }
 
+    // Réglages d'un pad
     const val DEBUT = 0
     const val FIN = 1
     const val VOLUME = 2
     const val PAN = 3
     const val ACCORD = 4
     const val MODE = 5 // 0 = One-shot, 1 = Note-on
+    const val FILTRE = 6 // 0..1, 1 = ouvert
+    const val RESO = 7
+    const val ENV_REV = 8 // envoi vers la réverbe
+    const val ENV_DEL = 9 // envoi vers le délai
+
+    // Effets généraux
+    const val FX_REV_TAILLE = 0
+    const val FX_REV_AMORTI = 1
+    const val FX_DEL_TICKS = 2
+    const val FX_DEL_RETOUR = 3
+    const val FX_VOLUME = 4
 
     external fun demarrer(): Boolean
     external fun arreter()
     external fun latenceMs(): Float
 
     external fun jouer(pad: Int, velocite: Float)
+    external fun jouerAccord(pad: Int, velocite: Float, accord: Float)
     external fun jouerTranche(pad: Int, velocite: Float, debut: Float, fin: Float)
     external fun relacher(pad: Int)
     external fun toutCouper()
@@ -34,22 +47,30 @@ object Moteur {
     external fun apercu(pad: Int, n: Int): FloatArray
     external fun enveloppe(pad: Int, n: Int): FloatArray
 
-    // Séquenceur
-    external fun publierSequence(ticks: IntArray, pads: IntArray, velocites: FloatArray, longueurs: IntArray, sauts: LongArray, accords: FloatArray, longueur: Int)
-    external fun definirSwing(unite: Int, pourcent: Int)
+    // Séquences et Song
+    external fun publierSequence(
+        index: Int, ticks: IntArray, pads: IntArray, velocites: FloatArray, longueurs: IntArray,
+        sauts: LongArray, accords: FloatArray, longueur: Int, bpm: Float, swingUnite: Int, swing: Int,
+    )
+    external fun publierSong(sequences: IntArray, repetitions: IntArray)
+    external fun definirModeSong(actif: Boolean)
+    external fun choisirSequence(index: Int)
+    external fun demarrerLecture(decompte: Boolean)
+    external fun arreterLecture()
+    external fun definirEnregistrement(actif: Boolean)
+    external fun definirMetronome(actif: Boolean)
+    /** [tick dans la boucle (négatif pendant le décompte), tour, lecture 0/1, séquence jouée, étape du Song] */
+    external fun position(): LongArray
+    /** 7 valeurs par frappe : tick, pad, vélocité x 1000 (-1000 au relâchement), tour, accord x 100, exacte, séquence */
+    external fun lireEnregistrements(): LongArray
 
-    // Note Repeat et 16 Levels
-    external fun jouerAccord(pad: Int, velocite: Float, accord: Float)
+    // Note Repeat et effets
     external fun definirRepeat(grille: Int)
     external fun repeatDebut(voie: Int, pad: Int, velocite: Float, accord: Float)
     external fun repeatFin(voie: Int)
-    external fun demarrerLecture(decompte: Boolean)
-    external fun arreterLecture()
-    external fun definirTempo(bpm: Float)
-    external fun definirEnregistrement(actif: Boolean)
-    external fun definirMetronome(actif: Boolean)
-    /** [tick dans la boucle (négatif pendant le décompte), tour, lecture 0/1] */
-    external fun position(): LongArray
-    /** 6 valeurs par frappe : tick, pad, vélocité x 1000 (-1000 au relâchement), tour, accord x 100, exacte (Note Repeat) */
-    external fun lireEnregistrements(): LongArray
+    external fun reglerFx(index: Int, valeur: Float)
+
+    // Export WAV 48 kHz 16 bits (le descripteur est fermé par le moteur)
+    external fun exporterWav(fd: Int, song: Boolean, tours: Int): Boolean
+    external fun exporterPad(fd: Int, pad: Int): Boolean
 }

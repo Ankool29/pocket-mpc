@@ -1,9 +1,11 @@
 // Sortie audio Oboe (faible latence) et pont JNI vers com.ankool29.pocketmpc.audio.Moteur
 #include <jni.h>
 #include <oboe/Oboe.h>
+#include <unistd.h>
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <mutex>
 #include <vector>
 
@@ -83,6 +85,44 @@ jfloatArray versJava(JNIEnv* env, const std::vector<float>& v) {
     env->SetFloatArrayRegion(t, 0, (jsize)v.size(), v.data());
     return t;
 }
+
+bool ecrireTout(int fd, const void* d, size_t n) {
+    const char* p = static_cast<const char*>(d);
+    while (n > 0) {
+        ssize_t w = ::write(fd, p, n);
+        if (w <= 0) return false;
+        p += w;
+        n -= (size_t)w;
+    }
+    return true;
+}
+
+// WAV 16 bits stéréo, puis fermeture du descripteur.
+bool ecrireWav(int fd, const std::vector<int16_t>& d, int fs) {
+    if (d.empty()) {
+        ::close(fd);
+        return false;
+    }
+    uint8_t h[44];
+    auto u32 = [&](int o, uint32_t v) { for (int i = 0; i < 4; ++i) h[o + i] = (v >> (8 * i)) & 0xFF; };
+    auto u16 = [&](int o, uint16_t v) { h[o] = v & 0xFF; h[o + 1] = (v >> 8) & 0xFF; };
+    const uint32_t taille = (uint32_t)(d.size() * 2);
+    std::memcpy(h, "RIFF", 4);
+    u32(4, 36 + taille);
+    std::memcpy(h + 8, "WAVEfmt ", 8);
+    u32(16, 16);
+    u16(20, 1);
+    u16(22, 2);
+    u32(24, (uint32_t)fs);
+    u32(28, (uint32_t)fs * 4);
+    u16(32, 4);
+    u16(34, 16);
+    std::memcpy(h + 36, "data", 4);
+    u32(40, taille);
+    bool ok = ecrireTout(fd, h, 44) && ecrireTout(fd, d.data(), taille);
+    ::close(fd);
+    return ok;
+}
 }  // namespace
 
 #define FN(nom) Java_com_ankool29_pocketmpc_audio_Moteur_##nom
@@ -94,6 +134,9 @@ JNIEXPORT void JNICALL FN(arreter)(JNIEnv*, jobject) { gSortie.fermer(); }
 JNIEXPORT jfloat JNICALL FN(latenceMs)(JNIEnv*, jobject) { return gSortie.latence(); }
 
 JNIEXPORT void JNICALL FN(jouer)(JNIEnv*, jobject, jint pad, jfloat vel) { gMoteur.jouer(pad, vel); }
+JNIEXPORT void JNICALL FN(jouerAccord)(JNIEnv*, jobject, jint pad, jfloat vel, jfloat accord) {
+    gMoteur.jouer(pad, vel, -1.f, -1.f, accord);
+}
 JNIEXPORT void JNICALL FN(jouerTranche)(JNIEnv*, jobject, jint pad, jfloat vel, jfloat debut, jfloat fin) {
     gMoteur.jouer(pad, vel, debut, fin);
 }
@@ -149,68 +192,6 @@ JNIEXPORT jfloatArray JNICALL FN(apercu)(JNIEnv* env, jobject, jint pad, jint n)
     return versJava(env, r);
 }
 
-// ---------- Séquenceur ----------
-
-JNIEXPORT void JNICALL FN(publierSequence)(JNIEnv* env, jobject, jintArray ticks, jintArray pads, jfloatArray vels,
-                                           jintArray longueurs, jlongArray sauts, jfloatArray accords, jint longueur) {
-    jsize n = env->GetArrayLength(ticks);
-    std::vector<jint> t(n), p(n), l(n);
-    std::vector<jfloat> v(n), a(n);
-    std::vector<jlong> s(n);
-    if (n > 0) {
-        env->GetIntArrayRegion(ticks, 0, n, t.data());
-        env->GetIntArrayRegion(pads, 0, n, p.data());
-        env->GetFloatArrayRegion(vels, 0, n, v.data());
-        env->GetIntArrayRegion(longueurs, 0, n, l.data());
-        env->GetLongArrayRegion(sauts, 0, n, s.data());
-        env->GetFloatArrayRegion(accords, 0, n, a.data());
-    }
-    auto seq = std::make_shared<Sequence>();
-    seq->notes.reserve(n);
-    for (jsize i = 0; i < n; ++i) seq->notes.push_back({t[i], p[i], v[i], l[i], (int64_t)s[i], a[i]});
-    std::stable_sort(seq->notes.begin(), seq->notes.end(), [](const NoteSeq& a, const NoteSeq& b) { return a.tick < b.tick; });
-    seq->longueur = std::max<jint>(longueur, 1);
-    gMoteur.publierSequence(seq);
-}
-JNIEXPORT void JNICALL FN(demarrerLecture)(JNIEnv*, jobject, jboolean decompte) { gMoteur.demarrerLecture(decompte); }
-JNIEXPORT void JNICALL FN(arreterLecture)(JNIEnv*, jobject) { gMoteur.arreterLecture(); }
-JNIEXPORT void JNICALL FN(definirTempo)(JNIEnv*, jobject, jfloat bpm) { gMoteur.definirTempo(bpm); }
-JNIEXPORT void JNICALL FN(definirEnregistrement)(JNIEnv*, jobject, jboolean v) { gMoteur.definirEnregistrement(v); }
-JNIEXPORT void JNICALL FN(definirMetronome)(JNIEnv*, jobject, jboolean v) { gMoteur.definirMetronome(v); }
-JNIEXPORT void JNICALL FN(definirSwing)(JNIEnv*, jobject, jint unite, jint pourcent) { gMoteur.definirSwing(unite, pourcent); }
-JNIEXPORT void JNICALL FN(definirRepeat)(JNIEnv*, jobject, jint grille) { gMoteur.definirRepeat(grille); }
-JNIEXPORT void JNICALL FN(repeatDebut)(JNIEnv*, jobject, jint voie, jint pad, jfloat vel, jfloat accord) {
-    gMoteur.repeatDebut(voie, pad, vel, accord);
-}
-JNIEXPORT void JNICALL FN(repeatFin)(JNIEnv*, jobject, jint voie) { gMoteur.repeatFin(voie); }
-JNIEXPORT void JNICALL FN(jouerAccord)(JNIEnv*, jobject, jint pad, jfloat vel, jfloat accord) {
-    gMoteur.jouer(pad, vel, -1.f, -1.f, accord);
-}
-
-JNIEXPORT jlongArray JNICALL FN(position)(JNIEnv* env, jobject) {
-    jlong r[3] = {gMoteur.positionTick(), gMoteur.positionTour(), gMoteur.enLecture() ? 1 : 0};
-    jlongArray t = env->NewLongArray(3);
-    env->SetLongArrayRegion(t, 0, 3, r);
-    return t;
-}
-
-// Frappes enregistrées : 6 valeurs (tick, pad, vélocité x 1000 ou -1000, tour, accord x 100, exacte)
-JNIEXPORT jlongArray JNICALL FN(lireEnregistrements)(JNIEnv* env, jobject) {
-    std::vector<jlong> r;
-    Frappe f;
-    while (gMoteur.lireFrappe(f)) {
-        r.push_back(f.tick);
-        r.push_back(f.pad);
-        r.push_back(f.velocite < 0.f ? -1000 : (jlong)std::lround(f.velocite * 1000.f));
-        r.push_back(f.tour);
-        r.push_back((jlong)std::lround(f.accord * 100.f));
-        r.push_back(f.exacte);
-    }
-    jlongArray t = env->NewLongArray((jsize)r.size());
-    if (!r.empty()) env->SetLongArrayRegion(t, 0, (jsize)r.size(), r.data());
-    return t;
-}
-
 // Énergie (RMS) par bloc, pour la détection des transitoires
 JNIEXPORT jfloatArray JNICALL FN(enveloppe)(JNIEnv* env, jobject, jint pad, jint n) {
     n = std::max(n, 0);
@@ -232,6 +213,99 @@ JNIEXPORT jfloatArray JNICALL FN(enveloppe)(JNIEnv* env, jobject, jint pad, jint
         }
     }
     return versJava(env, r);
+}
+
+// ---------- Séquences et Song ----------
+
+JNIEXPORT void JNICALL FN(publierSequence)(JNIEnv* env, jobject, jint index, jintArray ticks, jintArray pads, jfloatArray vels,
+                                           jintArray longueurs, jlongArray sauts, jfloatArray accords, jint longueur,
+                                           jfloat bpm, jint swingUnite, jint swing) {
+    jsize n = env->GetArrayLength(ticks);
+    std::vector<jint> t(n), p(n), l(n);
+    std::vector<jfloat> v(n), a(n);
+    std::vector<jlong> s(n);
+    if (n > 0) {
+        env->GetIntArrayRegion(ticks, 0, n, t.data());
+        env->GetIntArrayRegion(pads, 0, n, p.data());
+        env->GetFloatArrayRegion(vels, 0, n, v.data());
+        env->GetIntArrayRegion(longueurs, 0, n, l.data());
+        env->GetLongArrayRegion(sauts, 0, n, s.data());
+        env->GetFloatArrayRegion(accords, 0, n, a.data());
+    }
+    auto seq = std::make_shared<Sequence>();
+    seq->notes.reserve(n);
+    for (jsize i = 0; i < n; ++i) seq->notes.push_back({t[i], p[i], v[i], l[i], (int64_t)s[i], a[i]});
+    std::stable_sort(seq->notes.begin(), seq->notes.end(), [](const NoteSeq& x, const NoteSeq& y) { return x.tick < y.tick; });
+    seq->longueur = std::max<jint>(longueur, 1);
+    seq->bpm = bpm;
+    seq->swingUnite = std::max<jint>(swingUnite, 1);
+    seq->swing = swing;
+    gMoteur.publierSequence(index, seq);
+}
+
+JNIEXPORT void JNICALL FN(publierSong)(JNIEnv* env, jobject, jintArray seqs, jintArray reps) {
+    jsize n = env->GetArrayLength(seqs);
+    std::vector<jint> s(n), r(n);
+    if (n > 0) {
+        env->GetIntArrayRegion(seqs, 0, n, s.data());
+        env->GetIntArrayRegion(reps, 0, n, r.data());
+    }
+    auto so = std::make_shared<Song>();
+    for (jsize i = 0; i < n; ++i) so->etapes.emplace_back(s[i], r[i]);
+    gMoteur.publierSong(so);
+}
+JNIEXPORT void JNICALL FN(definirModeSong)(JNIEnv*, jobject, jboolean v) { gMoteur.definirModeSong(v); }
+JNIEXPORT void JNICALL FN(choisirSequence)(JNIEnv*, jobject, jint i) { gMoteur.choisirSequence(i); }
+JNIEXPORT void JNICALL FN(demarrerLecture)(JNIEnv*, jobject, jboolean decompte) { gMoteur.demarrerLecture(decompte); }
+JNIEXPORT void JNICALL FN(arreterLecture)(JNIEnv*, jobject) { gMoteur.arreterLecture(); }
+JNIEXPORT void JNICALL FN(definirEnregistrement)(JNIEnv*, jobject, jboolean v) { gMoteur.definirEnregistrement(v); }
+JNIEXPORT void JNICALL FN(definirMetronome)(JNIEnv*, jobject, jboolean v) { gMoteur.definirMetronome(v); }
+JNIEXPORT void JNICALL FN(definirRepeat)(JNIEnv*, jobject, jint grille) { gMoteur.definirRepeat(grille); }
+JNIEXPORT void JNICALL FN(repeatDebut)(JNIEnv*, jobject, jint voie, jint pad, jfloat vel, jfloat accord) {
+    gMoteur.repeatDebut(voie, pad, vel, accord);
+}
+JNIEXPORT void JNICALL FN(repeatFin)(JNIEnv*, jobject, jint voie) { gMoteur.repeatFin(voie); }
+JNIEXPORT void JNICALL FN(reglerFx)(JNIEnv*, jobject, jint i, jfloat v) { gMoteur.reglerFx(i, v); }
+
+// [tick (négatif pendant le décompte), tour, lecture 0/1, séquence jouée, étape du Song]
+JNIEXPORT jlongArray JNICALL FN(position)(JNIEnv* env, jobject) {
+    jlong r[5] = {gMoteur.positionTick(), gMoteur.positionTour(), gMoteur.enLecture() ? 1 : 0,
+                  gMoteur.seqAffichee(), gMoteur.etapeAffichee()};
+    jlongArray t = env->NewLongArray(5);
+    env->SetLongArrayRegion(t, 0, 5, r);
+    return t;
+}
+
+// Frappes enregistrées : 7 valeurs (tick, pad, vélocité x 1000 ou -1000, tour, accord x 100, exacte, séquence)
+JNIEXPORT jlongArray JNICALL FN(lireEnregistrements)(JNIEnv* env, jobject) {
+    std::vector<jlong> r;
+    Frappe f;
+    while (gMoteur.lireFrappe(f)) {
+        r.push_back(f.tick);
+        r.push_back(f.pad);
+        r.push_back(f.velocite < 0.f ? -1000 : (jlong)std::lround(f.velocite * 1000.f));
+        r.push_back(f.tour);
+        r.push_back((jlong)std::lround(f.accord * 100.f));
+        r.push_back(f.exacte);
+        r.push_back(f.seq);
+    }
+    jlongArray t = env->NewLongArray((jsize)r.size());
+    if (!r.empty()) env->SetLongArrayRegion(t, 0, (jsize)r.size(), r.data());
+    return t;
+}
+
+// ---------- Export WAV (moteur à part, hors ligne) ----------
+
+JNIEXPORT jboolean JNICALL FN(exporterWav)(JNIEnv*, jobject, jint fd, jboolean song, jint tours) {
+    auto m = std::make_unique<Moteur>();
+    m->copierDepuis(gMoteur);
+    return ecrireWav(fd, m->rendreHorsLigne(song, tours, 48000.f), 48000);
+}
+
+JNIEXPORT jboolean JNICALL FN(exporterPad)(JNIEnv*, jobject, jint fd, jint pad) {
+    auto m = std::make_unique<Moteur>();
+    m->copierDepuis(gMoteur);
+    return ecrireWav(fd, m->rendrePad(pad, 48000.f), 48000);
 }
 
 }  // extern "C"

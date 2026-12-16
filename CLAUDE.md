@@ -21,5 +21,5 @@ L'utilisateur n'a que son téléphone (Samsung Galaxy S25 Ultra) : pas de PC, to
 ## Étapes
 1. Pads et sampler : 16 pads multitouch, 4 banques, vélocité, chargement de sons, début/fin, volume, pan, accord, chop. (fait)
 2. Séquenceur : enregistrement live (latence compensée) et pas à pas, Timing Correct, swing, métronome, décompte. (fait)
-3. Note Repeat (synchronisé, swing, enregistré pile sur la grille) et 16 Levels (vélocité, accord). (en cours)
-4. Song, effets, Q-Links ; export WAV et kits pour la MPC One+ (.xpm à vérifier).
+3. Note Repeat (synchronisé, swing, enregistré pile sur la grille) et 16 Levels (vélocité, accord). (fait)
+4. 8 séquences + Song, filtre par pad, réverbe Freeverb et délai en envoi, 4 Q-Links, export WAV (séquence, Song, pads d une banque). (en cours) Reste : kits .xpm pour la MPC (format à vérifier).

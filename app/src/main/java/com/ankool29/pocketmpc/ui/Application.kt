@@ -34,6 +34,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
@@ -83,7 +84,27 @@ class EtatUi {
     var niveaux by mutableIntStateOf(0) // 16 Levels : 0 = non, 1 = vélocité, 2 = accord
     var source16 by mutableIntStateOf(0)
     var octave16 by mutableIntStateOf(0)
+    var seqJouee by mutableIntStateOf(0)
+    var etapeJouee by mutableIntStateOf(0)
+    val qlinks = mutableStateListOf(0, 1, 2, 5) // cible de chaque Q-Link (indice dans CIBLES)
 }
+
+/** Ce qu'un Q-Link peut piloter : un réglage du pad choisi, ou un effet général. */
+private data class Cible(val nom: String, val param: Int, val min: Float, val max: Float, val effet: Boolean = false)
+
+private val CIBLES = listOf(
+    Cible("Filtre", Moteur.FILTRE, 0f, 1f),
+    Cible("Résonance", Moteur.RESO, 0f, 1f),
+    Cible("Accord", Moteur.ACCORD, -24f, 24f),
+    Cible("Volume", Moteur.VOLUME, 0f, 1.5f),
+    Cible("Pan", Moteur.PAN, -1f, 1f),
+    Cible("Réverbe", Moteur.ENV_REV, 0f, 1f),
+    Cible("Délai", Moteur.ENV_DEL, 0f, 1f),
+    Cible("Début", Moteur.DEBUT, 0f, 1f),
+    Cible("Retour délai", Moteur.FX_DEL_RETOUR, 0f, 0.9f, effet = true),
+    Cible("Taille réverbe", Moteur.FX_REV_TAILLE, 0f, 1f, effet = true),
+    Cible("Volume général", Moteur.FX_VOLUME, 0f, 1.2f, effet = true),
+)
 
 private val Orange = Color(0xFFFF7A1A)
 private val FondPad = Color(0xFF2A2C31)
@@ -99,6 +120,8 @@ fun Application(projet: Projet) {
             val pos = Moteur.position()
             etat.tick = pos[0]
             etat.lecture = pos[2] == 1L
+            etat.seqJouee = pos[3].toInt()
+            etat.etapeJouee = pos[4].toInt()
             val frappes = Moteur.lireEnregistrements()
             if (frappes.isNotEmpty()) {
                 val latence = Moteur.latenceMs().coerceAtLeast(0f)
@@ -115,8 +138,8 @@ fun Application(projet: Projet) {
         Spacer(Modifier.height(8.dp))
         BarreBanques(etat)
         Spacer(Modifier.height(8.dp))
-        TabRow(selectedTabIndex = etat.onglet, containerColor = Color.Transparent) {
-            listOf("Pads", "Séq.", "Édition", "Chop").forEachIndexed { i, t ->
+        ScrollableTabRow(selectedTabIndex = etat.onglet, containerColor = Color.Transparent, edgePadding = 0.dp) {
+            listOf("Pads", "Séq.", "Song", "Édition", "Chop", "FX").forEachIndexed { i, t ->
                 Tab(selected = etat.onglet == i, onClick = { etat.onglet = i }, text = { Text(t) })
             }
         }
@@ -124,8 +147,10 @@ fun Application(projet: Projet) {
         when (etat.onglet) {
             0 -> EcranPads(projet, etat)
             1 -> EcranSequence(projet, etat)
-            2 -> EcranEdition(projet, etat)
-            else -> EcranChop(projet, etat)
+            2 -> EcranSong(projet, etat)
+            3 -> EcranEdition(projet, etat)
+            4 -> EcranChop(projet, etat)
+            else -> EcranFx(projet)
         }
     }
 }
@@ -152,6 +177,7 @@ private fun Transport(projet: Projet, etat: EtatUi) {
                     }
                 }
             },
+            enabled = !projet.modeSong, // pas d'enregistrement en mode Song
             colors = ButtonDefaults.buttonColors(containerColor = if (etat.enregistrement) Rouge else FondPad, contentColor = Color.White),
         ) { Text("● REC") }
         Button(
@@ -179,7 +205,13 @@ private fun Transport(projet: Projet, etat: EtatUi) {
             color = if (etat.enregistrement) Rouge else Color.White,
         )
         Spacer(Modifier.weight(1f))
-        Text("${s.bpm.roundToInt()} BPM", color = Color.Gray, fontSize = 13.sp)
+        Column(horizontalAlignment = Alignment.End) {
+            Text(
+                if (projet.modeSong) "Song ${if (etat.lecture) etat.etapeJouee + 1 else 1}" else "Séq. ${(if (etat.lecture) etat.seqJouee else projet.seqCourante) + 1}",
+                color = Orange, fontSize = 12.sp,
+            )
+            Text("${s.bpm.roundToInt()} BPM", color = Color.Gray, fontSize = 12.sp)
+        }
     }
 }
 
@@ -194,7 +226,23 @@ private fun EcranSequence(projet: Projet, etat: EtatUi) {
     if (page >= s.mesures) page = 0
     val taps = remember { mutableListOf<Long>() }
 
+    val ctx = LocalContext.current
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Séquence (le changement se fait en fin de boucle)", color = Color.Gray, fontSize = 12.sp)
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            for (i in 0 until Projet.NB_SEQ) {
+                val pleine = projet.sequences[i].notes.isNotEmpty()
+                FilterChip(
+                    selected = projet.seqCourante == i,
+                    onClick = { projet.changerSequence(i) },
+                    label = { Text(if (pleine) "${i + 1}•" else "${i + 1}") },
+                )
+            }
+            OutlinedButton(onClick = {
+                val c = projet.dupliquerSequence()
+                Toast.makeText(ctx, if (c != null) "Copiée dans la séquence ${c + 1}" else "Aucune séquence vide", Toast.LENGTH_SHORT).show()
+            }) { Text("Dupliquer") }
+        }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Tempo", Modifier.weight(1f))
             OutlinedButton(
@@ -316,7 +364,7 @@ private fun BarreBanques(etat: EtatUi) {
 
 @Composable
 private fun EcranPads(projet: Projet, etat: EtatUi) {
-    Column {
+    Column(Modifier.verticalScroll(rememberScrollState())) {
         ModesPads(etat)
         Spacer(Modifier.height(6.dp))
         GrillePads(projet, etat, Modifier.fillMaxWidth().aspectRatio(1f))
@@ -336,6 +384,41 @@ private fun EcranPads(projet: Projet, etat: EtatUi) {
             else "Vélocité : frappe le haut d'un pad pour un coup fort, le bas pour un coup doux.",
             color = Color.Gray, fontSize = 12.sp,
         )
+        Spacer(Modifier.height(8.dp))
+        QLinks(projet, etat)
+    }
+}
+
+/** 4 Q-Links : touche le nom pour changer ce qu'il pilote. Ils agissent sur le pad choisi (ou la source des 16 Levels). */
+@Composable
+private fun QLinks(projet: Projet, etat: EtatUi) {
+    val pad = if (etat.niveaux != 0) etat.source16 else etat.padChoisi
+    val v = projet.version
+    for (ligne in 0 until 2) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            for (col in 0 until 2) {
+                val q = ligne * 2 + col
+                val cible = CIBLES[etat.qlinks[q]]
+                var valeur by remember(pad, v, etat.qlinks[q]) {
+                    mutableFloatStateOf(if (cible.effet) projet.fx[cible.param] else Moteur.lire(pad, cible.param))
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "Q${q + 1} · ${cible.nom}${if (cible.effet) "" else " (${Projet.nomPad(pad)})"}",
+                        color = Orange, fontSize = 12.sp,
+                        modifier = Modifier.clickable { etat.qlinks[q] = (etat.qlinks[q] + 1) % CIBLES.size },
+                    )
+                    Slider(
+                        value = valeur.coerceIn(cible.min, cible.max),
+                        onValueChange = {
+                            valeur = it
+                            if (cible.effet) projet.reglerFx(cible.param, it) else Moteur.regler(pad, cible.param, it)
+                        },
+                        valueRange = cible.min..cible.max,
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -436,6 +519,8 @@ private fun GrillePads(projet: Projet, etat: EtatUi, modifier: Modifier) {
                             voies.remove(id)?.let { Moteur.repeatFin(it) }
                             locaux.remove(id)?.let { etat.allumes[it] = false }
                             c.consume()
+                        } else {
+                            c.consume() // un doigt qui glisse sur les pads ne fait pas défiler l'écran
                         }
                     }
                 }
@@ -592,6 +677,131 @@ private fun EcranEdition(projet: Projet, etat: EtatUi) {
         }
         Text(
             if (mode == 0) "One-shot : le son se joue en entier." else "Note-on : le son s'arrête quand tu lèves le doigt.",
+            color = Color.Gray, fontSize = 12.sp,
+        )
+        var filtre by remember(pad, v) { mutableFloatStateOf(Moteur.lire(pad, Moteur.FILTRE)) }
+        var reso by remember(pad, v) { mutableFloatStateOf(Moteur.lire(pad, Moteur.RESO)) }
+        var envRev by remember(pad, v) { mutableFloatStateOf(Moteur.lire(pad, Moteur.ENV_REV)) }
+        var envDel by remember(pad, v) { mutableFloatStateOf(Moteur.lire(pad, Moteur.ENV_DEL)) }
+        Curseur("Filtre passe-bas", filtre, 0f..1f, if (filtre >= 0.999f) "Ouvert" else "${(20 * Math.pow(1000.0, filtre.toDouble())).roundToInt()} Hz") {
+            filtre = it; Moteur.regler(pad, Moteur.FILTRE, it)
+        }
+        Curseur("Résonance", reso, 0f..1f, "${(reso * 100).roundToInt()} %") { reso = it; Moteur.regler(pad, Moteur.RESO, it) }
+        Curseur("Envoi réverbe", envRev, 0f..1f, "${(envRev * 100).roundToInt()} %") { envRev = it; Moteur.regler(pad, Moteur.ENV_REV, it) }
+        Curseur("Envoi délai", envDel, 0f..1f, "${(envDel * 100).roundToInt()} %") { envDel = it; Moteur.regler(pad, Moteur.ENV_DEL, it) }
+    }
+}
+
+// ---------- Song ----------
+
+@Composable
+private fun EcranSong(projet: Projet, etat: EtatUi) {
+    var choix by remember { mutableIntStateOf(0) }
+    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(selected = projet.modeSong, onClick = { projet.basculerModeSong() }, label = { Text("Mode Song") })
+            Text(
+                if (projet.modeSong) "PLAY joue les étapes dans l'ordre puis s'arrête." else "Active-le pour que PLAY joue le Song.",
+                color = Color.Gray, fontSize = 12.sp,
+            )
+        }
+        if (projet.song.isEmpty()) Text("Aucune étape. Ajoute des séquences ci-dessous.", color = Color.Gray)
+        projet.song.forEachIndexed { i, (seq, rep) ->
+            val enCours = projet.modeSong && etat.lecture && etat.etapeJouee == i
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(if (enCours) Color(0xFF4A3220) else FondPad).padding(horizontal = 10.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text("${i + 1}.", color = Color.Gray)
+                Text("Séquence ${seq + 1}", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                OutlinedButton(onClick = { projet.changerRepetitions(i, -1) }, contentPadding = PaddingValues(0.dp), modifier = Modifier.width(40.dp)) { Text("−") }
+                Text("× $rep")
+                OutlinedButton(onClick = { projet.changerRepetitions(i, 1) }, contentPadding = PaddingValues(0.dp), modifier = Modifier.width(40.dp)) { Text("+") }
+                TextButton(onClick = { projet.retirerEtape(i) }) { Text("✕") }
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        Text("Ajouter une étape")
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (i in 0 until Projet.NB_SEQ) {
+                val pleine = projet.sequences[i].notes.isNotEmpty()
+                FilterChip(selected = choix == i, onClick = { choix = i }, label = { Text(if (pleine) "${i + 1}•" else "${i + 1}") })
+            }
+        }
+        Button(onClick = { projet.ajouterEtape(choix) }, modifier = Modifier.fillMaxWidth()) { Text("Ajouter la séquence ${choix + 1}") }
+        Text("• = séquence qui contient des coups.", color = Color.Gray, fontSize = 12.sp)
+    }
+}
+
+// ---------- Effets et export ----------
+
+@Composable
+private fun EcranFx(projet: Projet) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var occupe by remember { mutableStateOf(false) }
+    var tours by remember { mutableIntStateOf(2) }
+    var exportSong by remember { mutableStateOf(false) }
+    var banque by remember { mutableIntStateOf(0) }
+    fun message(t: String) = Toast.makeText(ctx, t, Toast.LENGTH_LONG).show()
+    val lanceurWav = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("audio/wav")) { uri ->
+        if (uri != null) {
+            occupe = true
+            scope.launch {
+                val ok = projet.exporterWav(uri, exportSong, tours)
+                occupe = false
+                message(if (ok) "Export terminé." else "Export impossible.")
+            }
+        }
+    }
+    val lanceurDossier = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            occupe = true
+            scope.launch {
+                val n = projet.exporterBanque(uri, banque)
+                occupe = false
+                message("$n sons exportés.")
+            }
+        }
+    }
+    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Réverbe", fontWeight = FontWeight.Bold)
+        Curseur("Taille", projet.fx[Moteur.FX_REV_TAILLE], 0f..1f, "${(projet.fx[Moteur.FX_REV_TAILLE] * 100).roundToInt()} %") { projet.reglerFx(Moteur.FX_REV_TAILLE, it) }
+        Curseur("Amorti (son plus sombre)", projet.fx[Moteur.FX_REV_AMORTI], 0f..1f, "${(projet.fx[Moteur.FX_REV_AMORTI] * 100).roundToInt()} %") { projet.reglerFx(Moteur.FX_REV_AMORTI, it) }
+        Text("Délai (calé sur le tempo)", fontWeight = FontWeight.Bold)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            for ((t, nom) in listOf(96f to "1/4", 72f to "1/8 pointée", 48f to "1/8", 24f to "1/16")) {
+                FilterChip(selected = projet.fx[Moteur.FX_DEL_TICKS] == t, onClick = { projet.reglerFx(Moteur.FX_DEL_TICKS, t) }, label = { Text(nom) })
+            }
+        }
+        Curseur("Retour", projet.fx[Moteur.FX_DEL_RETOUR], 0f..0.9f, "${(projet.fx[Moteur.FX_DEL_RETOUR] * 100).roundToInt()} %") { projet.reglerFx(Moteur.FX_DEL_RETOUR, it) }
+        Curseur("Volume général", projet.fx[Moteur.FX_VOLUME], 0f..1.2f, "${(projet.fx[Moteur.FX_VOLUME] * 100).roundToInt()} %") { projet.reglerFx(Moteur.FX_VOLUME, it) }
+        Text("Le dosage par pad se règle dans l'onglet Édition (envois réverbe et délai).", color = Color.Gray, fontSize = 12.sp)
+
+        Spacer(Modifier.height(8.dp))
+        Text("Export WAV (48 kHz, 16 bits)", fontWeight = FontWeight.Bold)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Boucles")
+            for (t in listOf(1, 2, 4, 8)) FilterChip(selected = tours == t, onClick = { tours = t }, label = { Text("$t") })
+        }
+        Button(onClick = { exportSong = false; lanceurWav.launch("Sequence ${projet.seqCourante + 1}.wav") }, enabled = !occupe, modifier = Modifier.fillMaxWidth()) {
+            Text("Exporter la séquence ${projet.seqCourante + 1}")
+        }
+        Button(onClick = { exportSong = true; lanceurWav.launch("Song.wav") }, enabled = !occupe && projet.song.isNotEmpty(), modifier = Modifier.fillMaxWidth()) {
+            Text("Exporter le Song")
+        }
+        Spacer(Modifier.height(4.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Banque")
+            for (b in 0 until 4) FilterChip(selected = banque == b, onClick = { banque = b }, label = { Text(LETTRES[b].toString()) })
+        }
+        Button(onClick = { lanceurDossier.launch(null) }, enabled = !occupe, modifier = Modifier.fillMaxWidth()) {
+            Text("Exporter les pads de la banque ${LETTRES[banque]} (un WAV par pad)")
+        }
+        Text(
+            if (occupe) "Export en cours…"
+            else "Les sons de pads sont exportés avec leurs réglages (début, fin, accord, volume, filtre), nommés A01, A02… " +
+                "pour les charger sur ta MPC One+.",
             color = Color.Gray, fontSize = 12.sp,
         )
     }
