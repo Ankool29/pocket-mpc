@@ -3,7 +3,7 @@ package com.ankool29.pocketmpc.modele
 import kotlin.math.abs
 
 /** Un coup dans la séquence. [sauterTour] : tour de boucle où la note ne doit pas rejouer (elle vient d'être jouée en direct). */
-data class Note(val tick: Int, val pad: Int, val velocite: Float, var longueur: Int = 0, val sauterTour: Long = -1)
+data class Note(val tick: Int, val pad: Int, val velocite: Float, var longueur: Int = 0, val sauterTour: Long = -1, val accord: Float = 0f)
 
 object Quantif {
     const val PPQN = 96
@@ -22,6 +22,13 @@ object Quantif {
         val u = uniteSwing(grille).toLong()
         if (swing <= 50 || Math.floorMod(pos, 2 * u) != u) return pos
         return pos - u + 2 * u * swing / 100
+    }
+
+    /** Inverse de [swinguer] : position droite d'un contretemps swingué. */
+    fun deswinguer(pos: Long, grille: Int, swing: Int): Long {
+        val u = uniteSwing(grille).toLong()
+        val d = 2 * u * swing / 100 - u
+        return if (d > 0 && Math.floorMod(pos - d, 2 * u) == u) pos - d else pos
     }
 
     /** Point de grille (droit) le plus proche de [pos], comparé aux positions jouées avec le swing. */
@@ -50,7 +57,7 @@ class Sequenceur {
      * Frappe jouée en direct pendant l'enregistrement.
      * [tickBrut] et [tour] : position de la tête de lecture ; [decalage] : latence (en ticks) à retrancher.
      */
-    fun ajouterFrappe(tickBrut: Int, tour: Long, pad: Int, velocite: Float, decalage: Int = 0): Note {
+    fun ajouterFrappe(tickBrut: Int, tour: Long, pad: Int, velocite: Float, decalage: Int = 0, accord: Float = 0f): Note {
         val l = longueur.toLong()
         val tete = tour * l + tickBrut
         val reel = tete - decalage
@@ -58,9 +65,16 @@ class Sequenceur {
         val joue = Quantif.swinguer(q, grille, swing)
         // Si la note tombe plus loin que la tête de lecture, elle a déjà été entendue en direct :
         // on ne la rejoue pas à ce tour-là.
-        val note = Note(Math.floorMod(q, l).toInt(), pad, velocite, 0, if (joue > tete) Math.floorDiv(joue, l) else -1)
+        val note = Note(Math.floorMod(q, l).toInt(), pad, velocite, 0, if (joue > tete) Math.floorDiv(joue, l) else -1, accord)
         notes.add(note)
         ouvertes[pad] = note to reel
+        return note
+    }
+
+    /** Frappe de Note Repeat : déjà jouée pile sur la grille par le moteur, ni latence ni quantification. */
+    fun ajouterFrappeExacte(tick: Int, pad: Int, velocite: Float, accord: Float, longueur: Int): Note {
+        val note = Note(Quantif.deswinguer(tick.toLong(), grille, swing).toInt(), pad, velocite, longueur, -1, accord)
+        notes.add(note)
         return note
     }
 

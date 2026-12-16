@@ -5,6 +5,7 @@
 namespace pm {
 
 static float valeurParDefaut(int k) { return (k == FIN || k == VOLUME) ? 1.f : 0.f; }
+static int64_t modulo(int64_t a, int64_t b) { int64_t r = a % b; return r < 0 ? r + b : r; }
 
 Moteur::Moteur() {
     for (int p = 0; p < NB_PADS; ++p) {
@@ -23,8 +24,8 @@ void Moteur::pousser(const Evenement& e) {
     file.pousser(e);
 }
 
-void Moteur::jouer(int pad, float velocite, float debut, float fin) {
-    if (valide(pad)) pousser({JOUER, pad, velocite, debut, fin});
+void Moteur::jouer(int pad, float velocite, float debut, float fin, float accord) {
+    if (valide(pad)) pousser({JOUER, pad, velocite, debut, fin, accord, 0});
 }
 
 void Moteur::relacher(int pad) {
@@ -34,6 +35,13 @@ void Moteur::relacher(int pad) {
 void Moteur::toutCouper() { pousser({TOUT_COUPER, -1, 0.f, -1.f, -1.f}); }
 void Moteur::demarrerLecture(bool decompte) { pousser({DEMARRER, -1, decompte ? 1.f : 0.f, -1.f, -1.f}); }
 void Moteur::arreterLecture() { pousser({ARRETER, -1, 0.f, -1.f, -1.f}); }
+
+void Moteur::repeatDebut(int voie, int pad, float velocite, float accord) {
+    if (valide(pad) && voie >= 0 && voie < NB_REPEATS) pousser({REPEAT_DEBUT, pad, velocite, -1.f, -1.f, accord, voie});
+}
+void Moteur::repeatFin(int voie) {
+    if (voie >= 0 && voie < NB_REPEATS) pousser({REPEAT_FIN, -1, 0.f, -1.f, -1.f, 0.f, voie});
+}
 
 void Moteur::definir(int pad, std::shared_ptr<Echantillon> e) {
     if (!valide(pad)) return;
@@ -135,7 +143,8 @@ void Moteur::demarrerVoix(const Evenement& e, float fs) {
     float deb = e.debut >= 0.f ? e.debut : params[p][DEBUT].load();
     float fin = e.fin >= 0.f ? e.fin : params[p][FIN].load();
     float vol = params[p][VOLUME].load() * std::clamp(e.valeur, 0.f, 1.f);
-    lancerVoix(actifs[p].load(std::memory_order_acquire), p, vol, params[p][PAN].load(), params[p][ACCORD].load(), deb, fin, fs);
+    lancerVoix(actifs[p].load(std::memory_order_acquire), p, vol, params[p][PAN].load(),
+               params[p][ACCORD].load() + e.accord, deb, fin, fs);
 }
 
 void Moteur::relacherPad(int pad, float fs, float duree) {
@@ -146,6 +155,12 @@ void Moteur::relacherPad(int pad, float fs, float duree) {
         }
 }
 
+bool Moteur::repeatsActifs() const {
+    for (const auto& r : repeats)
+        if (r.actif) return true;
+    return false;
+}
+
 void Moteur::traiterEvenements(float fs) {
     Evenement e;
     const bool enregistre = lecture && enregistrement.load() && posTicks >= 0.0;
@@ -154,7 +169,7 @@ void Moteur::traiterEvenements(float fs) {
             case JOUER:
                 demarrerVoix(e, fs);
                 if (enregistre && e.debut < 0.f)
-                    frappes.pousser({(int32_t)std::floor(posTicks), e.pad, e.valeur, tour});
+                    frappes.pousser({(int32_t)std::floor(posTicks), e.pad, e.valeur, tour, e.accord, 0});
                 break;
             case RELACHER:
                 relacherPad(e.pad, fs, 0.015f);
@@ -179,19 +194,51 @@ void Moteur::traiterEvenements(float fs) {
                 for (int p = 0; p < NB_PADS; ++p)
                     if (relacheA[p] >= 0) { relacherPad(p, fs, 0.015f); relacheA[p] = -1; }
                 break;
+            case REPEAT_DEBUT:
+                // Lecture arrêtée : l'horloge libre repart, la première répétition tombe une grille plus loin.
+                if (!lecture && !repeatsActifs()) posLibre = 1e-7;
+                repeats[e.voie] = {true, e.pad, e.valeur, e.accord};
+                break;
+            case REPEAT_FIN:
+                repeats[e.voie].actif = false;
+                break;
         }
     }
 }
 
-// Un tick de séquence vient d'être atteint.
-void Moteur::tick(int64_t t, float fs) {
+// Note Repeat : joue les pads tenus sur chaque point de la grille (avec le swing de la séquence).
+void Moteur::declencherRepeats(int64_t t, float fs, bool enregistre) {
+    if (!repeatsActifs()) return;
+    const int64_t g = repeatGrille.load();
+    const int64_t u = swingUnite.load();
+    const int64_t d = 2 * u * swing.load() / 100 - u;  // retard des contretemps
+    bool sur;
+    if (d > 0 && modulo(t - d, 2 * u) == u) sur = modulo(t - d, g) == 0;  // contretemps swingué
+    else sur = modulo(t, g) == 0 && !(d > 0 && modulo(t, 2 * u) == u);
+    if (!sur) return;
+    for (const auto& r : repeats) {
+        if (!r.actif) continue;
+        demarrerVoix({JOUER, r.pad, r.velocite, -1.f, -1.f, r.accord, 0}, fs);
+        if (params[r.pad][MODE].load() >= 0.5f) relacheA[r.pad] = ticksAbs + std::max<int64_t>(1, g / 2);
+        if (enregistre) frappes.pousser({(int32_t)t, r.pad, r.velocite, tour, r.accord, 1});
+    }
+}
+
+// Commun aux deux horloges : fin des notes Note-on.
+void Moteur::avancerTick(float fs) {
     ++ticksAbs;
     for (int p = 0; p < NB_PADS; ++p)
         if (relacheA[p] >= 0 && ticksAbs >= relacheA[p]) { relacherPad(p, fs, 0.015f); relacheA[p] = -1; }
+}
+
+// Un tick de séquence vient d'être atteint.
+void Moteur::tick(int64_t t, float fs) {
+    avancerTick(fs);
     if (metronome.load() && t % PPQN == 0) {
         bool fort = t % TICKS_MESURE == 0;
         lancerVoix(fort ? clicFort.get() : clicFaible.get(), -1, t < 0 ? 0.6f : 0.45f, 0.f, 0.f, 0.f, 1.f, fs);
     }
+    declencherRepeats(t, fs, t >= 0 && enregistrement.load());
     if (t < 0) return;  // décompte
     const Sequence* s = sequence.load(std::memory_order_acquire);
     if (!s) return;
@@ -199,7 +246,7 @@ void Moteur::tick(int64_t t, float fs) {
                                [](const NoteSeq& n, int32_t v) { return n.tick < v; });
     for (; it != s->notes.end() && it->tick == t; ++it) {
         if (it->sauterTour == tour || !valide(it->pad)) continue;
-        demarrerVoix({JOUER, it->pad, it->velocite, -1.f, -1.f}, fs);
+        demarrerVoix({JOUER, it->pad, it->velocite, -1.f, -1.f, it->accord, 0}, fs);
         if (params[it->pad][MODE].load() >= 0.5f && it->longueur > 0) relacheA[it->pad] = ticksAbs + it->longueur;
     }
 }
@@ -230,19 +277,26 @@ void Moteur::rendre(float* out, int n, float fs) {
     int fait = 0;
     while (fait < n) {
         int bloc = n - fait;
-        if (lecture) {
+        const bool libre = !lecture && repeatsActifs();
+        if (lecture || libre) {
             // On découpe le bloc à chaque tick pour placer les notes à l'échantillon près.
+            double& pos = lecture ? posTicks : posLibre;
             double spt = fs * 60.0 / ((double)tempo.load() * PPQN);
-            double prochain = std::floor(posTicks) + 1.0;
-            bloc = std::min(bloc, std::max(1, (int)std::ceil((prochain - posTicks) * spt)));
+            double prochain = std::floor(pos) + 1.0;
+            bloc = std::min(bloc, std::max(1, (int)std::ceil((prochain - pos) * spt)));
             mixer(out + 2 * fait, bloc);
-            double avant = posTicks;
-            posTicks += bloc / spt;
-            if (std::floor(posTicks) > std::floor(avant)) {
-                const Sequence* s = sequence.load(std::memory_order_acquire);
-                double L = s ? (double)s->longueur : 2.0 * TICKS_MESURE;
-                while (posTicks >= L) { posTicks -= L; ++tour; }
-                tick((int64_t)std::floor(posTicks), fs);
+            double avant = pos;
+            pos += bloc / spt;
+            if (std::floor(pos) > std::floor(avant)) {
+                if (lecture) {
+                    const Sequence* s = sequence.load(std::memory_order_acquire);
+                    double L = s ? (double)s->longueur : 2.0 * TICKS_MESURE;
+                    while (posTicks >= L) { posTicks -= L; ++tour; }
+                    tick((int64_t)std::floor(posTicks), fs);
+                } else {
+                    avancerTick(fs);
+                    declencherRepeats((int64_t)std::floor(posLibre), fs, false);
+                }
             }
         } else {
             mixer(out + 2 * fait, bloc);

@@ -78,6 +78,11 @@ class EtatUi {
     var lecture by mutableStateOf(false)
     var enregistrement by mutableStateOf(false)
     var tick by mutableLongStateOf(0L)
+    var noteRepeat by mutableStateOf(false)
+    var repeatGrille by mutableIntStateOf(24)
+    var niveaux by mutableIntStateOf(0) // 16 Levels : 0 = non, 1 = vélocité, 2 = accord
+    var source16 by mutableIntStateOf(0)
+    var octave16 by mutableIntStateOf(0)
 }
 
 private val Orange = Color(0xFFFF7A1A)
@@ -98,7 +103,7 @@ fun Application(projet: Projet) {
             if (frappes.isNotEmpty()) {
                 val latence = Moteur.latenceMs().coerceAtLeast(0f)
                 val decalage = (latence * projet.sequence.bpm * Quantif.PPQN / 60000f).roundToInt()
-                projet.integrerEnregistrements(frappes, decalage)
+                projet.integrerEnregistrements(frappes, decalage, etat.repeatGrille)
             }
             delay(25)
         }
@@ -312,10 +317,20 @@ private fun BarreBanques(etat: EtatUi) {
 @Composable
 private fun EcranPads(projet: Projet, etat: EtatUi) {
     Column {
+        ModesPads(etat)
+        Spacer(Modifier.height(6.dp))
         GrillePads(projet, etat, Modifier.fillMaxWidth().aspectRatio(1f))
         Spacer(Modifier.height(12.dp))
         val p = etat.padChoisi
-        Text("Pad ${Projet.nomPad(p)} : ${projet.pads[p].nom.ifBlank { "vide" }}", color = Color.LightGray)
+        if (etat.niveaux != 0) {
+            Text(
+                "16 Levels (${if (etat.niveaux == 1) "vélocité" else "accord"}) sur ${Projet.nomPad(etat.source16)} : " +
+                    projet.pads[etat.source16].nom.ifBlank { "vide" },
+                color = Orange,
+            )
+        } else {
+            Text("Pad ${Projet.nomPad(p)} : ${projet.pads[p].nom.ifBlank { "vide" }}", color = Color.LightGray)
+        }
         Text(
             if (etat.fullLevel) "Full Level : chaque coup est joué à fond."
             else "Vélocité : frappe le haut d'un pad pour un coup fort, le bas pour un coup doux.",
@@ -324,11 +339,62 @@ private fun EcranPads(projet: Projet, etat: EtatUi) {
     }
 }
 
+/** Boutons Note Repeat et 16 Levels, au-dessus des pads. */
+@Composable
+private fun ModesPads(etat: EtatUi) {
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        FilterChip(
+            selected = etat.noteRepeat,
+            onClick = {
+                etat.noteRepeat = !etat.noteRepeat
+                if (!etat.noteRepeat) for (v in 0 until 10) Moteur.repeatFin(v)
+            },
+            label = { Text("Note Repeat") },
+        )
+        if (etat.noteRepeat) {
+            for ((g, nom) in listOf(96 to "1/4", 48 to "1/8", 32 to "1/8T", 24 to "1/16", 16 to "1/16T", 12 to "1/32")) {
+                FilterChip(selected = etat.repeatGrille == g, onClick = { etat.repeatGrille = g; Moteur.definirRepeat(g) }, label = { Text(nom) })
+            }
+        }
+    }
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        FilterChip(
+            selected = etat.niveaux != 0,
+            onClick = {
+                if (etat.niveaux == 0) {
+                    etat.source16 = etat.padChoisi // le pad choisi devient la source
+                    etat.niveaux = 1
+                } else {
+                    etat.niveaux = 0
+                }
+            },
+            label = { Text("16 Levels") },
+        )
+        if (etat.niveaux != 0) {
+            FilterChip(selected = etat.niveaux == 1, onClick = { etat.niveaux = 1 }, label = { Text("Vélocité") })
+            FilterChip(selected = etat.niveaux == 2, onClick = { etat.niveaux = 2 }, label = { Text("Accord") })
+            if (etat.niveaux == 2) {
+                OutlinedButton(
+                    onClick = { etat.octave16 = (etat.octave16 - 1).coerceAtLeast(-2) },
+                    contentPadding = PaddingValues(0.dp), modifier = Modifier.width(40.dp),
+                ) { Text("−") }
+                Text("Oct. ${etat.octave16}")
+                OutlinedButton(
+                    onClick = { etat.octave16 = (etat.octave16 + 1).coerceAtMost(2) },
+                    contentPadding = PaddingValues(0.dp), modifier = Modifier.width(40.dp),
+                ) { Text("+") }
+            }
+        }
+    }
+}
+
 /** Grille 4x4 multitouch. Comme sur la MPC, le pad 1 est en bas à gauche. */
 @Composable
 private fun GrillePads(projet: Projet, etat: EtatUi, modifier: Modifier) {
     val vue = LocalView.current
-    val doigts = remember { HashMap<Long, Int>() }
+    val doigts = remember { HashMap<Long, Int>() } // doigt -> pad joué
+    val locaux = remember { HashMap<Long, Int>() } // doigt -> case allumée
+    val voies = remember { HashMap<Long, Int>() } // doigt -> voie de Note Repeat
     Column(
         modifier.pointerInput(Unit) {
             awaitPointerEventScope {
@@ -344,17 +410,31 @@ private fun GrillePads(projet: Projet, etat: EtatUi, modifier: Modifier) {
                             val pad = etat.banque * 16 + local
                             val fy = ((c.position.y - lig * lh) / lh).coerceIn(0f, 1f)
                             val vel = if (etat.fullLevel) 1f else 1f - 0.8f * fy
-                            Moteur.jouer(pad, vel) // le son part avant tout le reste
-                            doigts[c.id.value] = pad
+                            // 16 Levels : les 16 pads jouent le pad source avec une vélocité ou un accord différent.
+                            val (cible, v, accord) = when (etat.niveaux) {
+                                1 -> Triple(etat.source16, (local + 1) / 16f, 0f)
+                                2 -> Triple(etat.source16, vel, (local + 12 * etat.octave16).toFloat())
+                                else -> Triple(pad, vel, 0f)
+                            }
+                            Moteur.jouerAccord(cible, v, accord) // le son part avant tout le reste
+                            val id = c.id.value
+                            doigts[id] = cible
+                            locaux[id] = local
+                            if (etat.noteRepeat) {
+                                (0 until 10).firstOrNull { it !in voies.values }?.let { voie ->
+                                    voies[id] = voie
+                                    Moteur.repeatDebut(voie, cible, v, accord)
+                                }
+                            }
                             etat.allumes[local] = true
-                            etat.padChoisi = pad
+                            if (etat.niveaux == 0) etat.padChoisi = pad
                             vue.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                             c.consume()
                         } else if (!c.pressed && c.previousPressed) {
-                            doigts.remove(c.id.value)?.let { p ->
-                                Moteur.relacher(p)
-                                etat.allumes[p % 16] = false
-                            }
+                            val id = c.id.value
+                            doigts.remove(id)?.let { Moteur.relacher(it) }
+                            voies.remove(id)?.let { Moteur.repeatFin(it) }
+                            locaux.remove(id)?.let { etat.allumes[it] = false }
                             c.consume()
                         }
                     }
@@ -367,8 +447,13 @@ private fun GrillePads(projet: Projet, etat: EtatUi, modifier: Modifier) {
                 for (col in 0 until 4) {
                     val local = (3 - lig) * 4 + col
                     val pad = etat.banque * 16 + local
-                    val info = projet.pads[pad]
+                    val info = projet.pads[if (etat.niveaux != 0) etat.source16 else pad]
                     val allume = etat.allumes[local]
+                    val etiquette = when (etat.niveaux) {
+                        1 -> "Vél. ${(local + 1) * 100 / 16} %"
+                        2 -> "%+d".format(local + 12 * etat.octave16)
+                        else -> info.nom
+                    }
                     val choisi = etat.padChoisi == pad
                     val forme = RoundedCornerShape(10.dp)
                     Box(
@@ -379,7 +464,7 @@ private fun GrillePads(projet: Projet, etat: EtatUi, modifier: Modifier) {
                     ) {
                         Text("${local + 1}", fontSize = 11.sp, color = if (allume) Color.Black else Color.Gray)
                         Text(
-                            info.nom, fontSize = 11.sp, maxLines = 2,
+                            etiquette, fontSize = 11.sp, maxLines = 2,
                             color = if (allume) Color.Black else Color.White,
                             modifier = Modifier.align(Alignment.BottomStart),
                         )

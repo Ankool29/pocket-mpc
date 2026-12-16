@@ -67,8 +67,9 @@ class Projet(private val ctx: Context) {
             IntArray(ns.size) { Quantif.swinguer(ns[it].tick.toLong(), s.grille, s.swing).toInt() },
             IntArray(ns.size) { ns[it].pad },
             FloatArray(ns.size) { ns[it].velocite }, IntArray(ns.size) { ns[it].longueur },
-            LongArray(ns.size) { ns[it].sauterTour }, s.longueur,
+            LongArray(ns.size) { ns[it].sauterTour }, FloatArray(ns.size) { ns[it].accord }, s.longueur,
         )
+        Moteur.definirSwing(Quantif.uniteSwing(s.grille), s.swing)
         Moteur.definirTempo(s.bpm)
         Moteur.definirMetronome(s.metronome)
         versionSeq++
@@ -97,13 +98,18 @@ class Projet(private val ctx: Context) {
     fun basculerPas(pad: Int, pas: Int): Boolean = sequence.basculerPas(pad, pas).also { publier() }
 
     /** Intègre les frappes enregistrées par le moteur (voir Moteur.lireEnregistrements). */
-    fun integrerEnregistrements(f: LongArray, decalage: Int) {
-        for (i in f.indices step 4) {
+    fun integrerEnregistrements(f: LongArray, decalage: Int, grilleRepeat: Int) {
+        for (i in 0 until f.size / 6 * 6 step 6) {
             val tick = f[i].toInt()
             val pad = f[i + 1].toInt()
+            val vel = f[i + 2] / 1000f
             val tour = f[i + 3]
-            if (f[i + 2] < 0) sequence.relacher(tick, tour, pad, decalage)
-            else sequence.ajouterFrappe(tick, tour, pad, f[i + 2] / 1000f, decalage)
+            val accord = f[i + 4] / 100f
+            when {
+                f[i + 2] < 0 -> sequence.relacher(tick, tour, pad, decalage)
+                f[i + 5] == 1L -> sequence.ajouterFrappeExacte(tick, pad, vel, accord, maxOf(1, grilleRepeat / 2))
+                else -> sequence.ajouterFrappe(tick, tour, pad, vel, decalage, accord)
+            }
         }
         publier()
     }
@@ -173,7 +179,7 @@ class Projet(private val ctx: Context) {
         }
         val s = sequence
         val notes = JSONArray()
-        for (n in s.notes) notes.put(JSONArray().put(n.tick).put(n.pad).put(n.velocite.toDouble()).put(n.longueur))
+        for (n in s.notes) notes.put(JSONArray().put(n.tick).put(n.pad).put(n.velocite.toDouble()).put(n.longueur).put(n.accord.toDouble()))
         val seq = JSONObject().put("bpm", s.bpm.toDouble()).put("mesures", s.mesures).put("grille", s.grille)
             .put("swing", s.swing).put("metronome", s.metronome).put("decompte", s.decompte).put("notes", notes)
         fichier.writeText(JSONObject().put("version", 2).put("pads", tab).put("sequence", seq).toString())
@@ -210,7 +216,7 @@ class Projet(private val ctx: Context) {
             val n = js.optJSONArray("notes") ?: return@let
             for (i in 0 until n.length()) {
                 val a = n.getJSONArray(i)
-                s.notes.add(Note(a.getInt(0), a.getInt(1), a.getDouble(2).toFloat(), a.getInt(3)))
+                s.notes.add(Note(a.getInt(0), a.getInt(1), a.getDouble(2).toFloat(), a.getInt(3), -1, a.optDouble(4, 0.0).toFloat()))
             }
         }
     }

@@ -36,6 +36,14 @@ class SequenceurTest {
     }
 
     @Test
+    fun noteRepeatExacte() {
+        assertEquals(24L, Quantif.deswinguer(31, 24, 66))
+        assertEquals(48L, Quantif.deswinguer(48, 24, 66))
+        val s = Sequenceur().apply { swing = 66 }
+        assertEquals(Note(24, 3, 0.9f, 12, -1, 5f), s.ajouterFrappeExacte(31, 3, 0.9f, 5f, 12))
+    }
+
+    @Test
     fun dureeAuRelachement() {
         val s = Sequenceur()
         val n = s.ajouterFrappe(0, 0, 1, 1f)
