@@ -39,7 +39,7 @@ Tout nouvel écran suit ces règles.
 | XYFX (154) | Page **XYFX** (depuis FX) | 🎁 bonus | Pad XY plein écran sur deux paramètres d'effet, retour au relâchement. |
 | Arrange (157) | Remplacé par **Song** | 🟡 | Song simple (séquences × répétitions), écran dans Séq. / Song. |
 | List Edit (189) | — | ✖ | Remplacé par l'éditeur en grille. |
-| Track Edit Mode (195) | Page **Pad Edit** | 🟡 | Fait : son, début/fin avec zoom, accord fin, inversé, One-shot/Note-on/Toggle, mono/poly, groupes mute, enveloppe. À faire : boucle, couches (vélocité, cycle, aléatoire), lecture simultanée. |
+| Track Edit Mode (195) | Page **Pad Edit** | ✅ | Son, début/fin avec zoom, accord fin, inversé, One-shot/Note-on/Toggle, mono/poly, groupes mute, enveloppe, boucle, 4 couches (simultané, vélocité, cycle, aléatoire), lecture simultanée de 4 pads. |
 | Grid View (édition des notes) | Page **Grille** (depuis la ligne de temps) | ✅ | Crayon et sélection, déplacer (aimanté sur TC), zoom, piste de vélocité, quantifier, annuler. Pas encore : durée des notes au doigt, copier-coller. |
 | Mod Matrix (254), LFO (259) | Page **Mod** | ⬜ | LFO (forme, vitesse, synchro) vers hauteur, filtre, volume, pan ; vélocité vers filtre et hauteur ; enveloppe de filtre. |
 | Track Mute (267) | Page **Mute** (bouton MUTE de la page principale) | ✅ | Grille des tracks, mode Mute ou Solo, « À la mesure », tout rétablir. |
@@ -64,7 +64,7 @@ Tout nouvel écran suit ces règles.
 3. ~~Séquences et Song~~ (fait).
 4. ~~Grille~~ (fait).
 5. ~~Mixer~~ (fait).
-6. ~~FX par track~~ (fait), puis **Pad Edit** priorité 2 (boucle, couches, lecture simultanée).
+6. ~~FX par track~~ et ~~Pad Edit priorité 2~~ (faits).
 7. **Mod** : LFO, vélocité, enveloppe de filtre.
 8. **Sampler** au micro.
 9. **Keygroups** : premier moteur de synthèse (Plaits), gammes et accords sur les pads.

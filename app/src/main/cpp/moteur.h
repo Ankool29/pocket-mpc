@@ -57,7 +57,14 @@ struct Song {
 // MODE : 0 One-shot, 1 Note-on, 2 Toggle. POLY : 0 poly, 1 mono. GROUPE : groupe mute (0 = aucun).
 // ATT, DEC, REL en secondes, SUS 0..1 (enveloppe de volume). FIN_ACCORD en centièmes de demi-ton.
 enum Param { DEBUT = 0, FIN, VOLUME, PAN, ACCORD, MODE, FILTRE, RESO, ENV_REV, ENV_DEL,
-             INVERSE, GROUPE, POLY, ATT, DEC, SUS, REL, FIN_ACCORD, MUTE, SOLO, NB_PARAMS };
+             INVERSE, GROUPE, POLY, ATT, DEC, SUS, REL, FIN_ACCORD, MUTE, SOLO,
+             BOUCLE, DEBUT_BOUCLE,        // boucle (Note-on et Toggle seulement), point de boucle 0..1
+             MODE_COUCHES,                // 0 simultané, 1 vélocité, 2 cycle, 3 aléatoire
+             SIM1, SIM2, SIM3, SIM4,      // lecture simultanée : pad de la track + 1 (0 = aucun)
+             VMIN0, VMAX0,                // plage de vélocité de la couche 1 (le son du pad)
+             COUCHE_BASE,                 // couches 2..4 : volume, accord, vél. min, vél. max (4 paramètres chacune)
+             NB_PARAMS = COUCHE_BASE + 12 };
+constexpr int NB_COUCHES = 3;  // couches en plus du son du pad
 enum ParamFx { REV_TAILLE = 0, REV_AMORTI, DEL_TICKS, DEL_RETOUR, VOLUME_GENERAL, NB_FX };
 enum TypeEvt { JOUER = 0, RELACHER, COUPER_PAD, TOUT_COUPER, DEMARRER, ARRETER, REPEAT_DEBUT, REPEAT_FIN, ECOUTER };
 
@@ -120,6 +127,8 @@ struct Voix {
     float incAtt = 0, incDec = 0, sus = 1;
     bool inverse = false;
     double debutPos = 0;
+    bool boucle = false;
+    double debBoucle = 0;
 };
 
 struct Repeat {
@@ -169,6 +178,7 @@ public:
     void relacher(int pad);
     void toutCouper();
     void definir(int pad, std::shared_ptr<Echantillon> e);  // nullptr = vider
+    void definirCouche(int pad, int c, std::shared_ptr<Echantillon> e);  // couche 0..2 en plus du son du pad
     void ecouter(std::shared_ptr<Echantillon> e);           // pré-écoute du Browser (nullptr = arrêter)
     void copier(int src, int dst, float debut, float fin);  // partage le son (chop)
     void regler(int pad, int param, float valeur);
@@ -234,7 +244,7 @@ private:
     Voix* lancerVoix(const Echantillon* ech, int pad, float vol, float pan, float accord, float deb, float fin, float fs);
     bool noteOn(int p) const { return std::lround(params[p][MODE].load()) == 1; }
     float relache(int p) const { return std::max(0.005f, params[p][REL].load()); }
-    void demarrerVoix(const Evenement& e, float fs);
+    void demarrerVoix(const Evenement& e, float fs, bool suivre = true);
     void relacherPad(int pad, float fs, float duree);
     void arreterInterne(float fs);
     bool finDeBoucle(float fs);
@@ -251,6 +261,9 @@ private:
     std::atomic<const Echantillon*> actifs[NB_PADS];
     std::atomic<float> params[NB_PADS][NB_PARAMS];
     std::shared_ptr<Echantillon> proprietaires[NB_PADS];
+    std::shared_ptr<Echantillon> proprioCouches[NB_PADS][NB_COUCHES];
+    std::atomic<const Echantillon*> couches[NB_PADS][NB_COUCHES];
+    uint32_t cycleCouche[NB_PADS] = {}, alea = 12345u;  // fil audio
     std::shared_ptr<Sequence> proprioSeq[NB_SEQ];
     std::atomic<const Sequence*> sequences[NB_SEQ];
     std::shared_ptr<Song> proprioSong;

@@ -103,6 +103,8 @@ class TrackInfo(n: Int) {
 class PadInfo {
     var nom by mutableStateOf("")
     var source by mutableStateOf<String?>(null) // "kit:3" ou "fichier:<nom>.f32:<fréquence>"
+    val couches = mutableStateListOf<String?>(null, null, null) // couches 2 à 4 : source
+    val nomsCouches = mutableStateListOf("", "", "")
 }
 
 /** Le projet en cours : 64 pads, 8 séquences, le Song et les effets, enregistré dans le stockage de l'app. */
@@ -134,12 +136,16 @@ class Projet(private val ctx: Context) {
             "inverse" to Moteur.INVERSE, "groupe" to Moteur.GROUPE, "poly" to Moteur.POLY, "att" to Moteur.ATT,
             "dec" to Moteur.DEC, "sus" to Moteur.SUS, "rel" to Moteur.REL, "finAccord" to Moteur.FIN_ACCORD,
             "mute" to Moteur.MUTE, "solo" to Moteur.SOLO,
-        )
+            "boucle" to Moteur.BOUCLE, "debutBoucle" to Moteur.DEBUT_BOUCLE, "modeCouches" to Moteur.MODE_COUCHES,
+            "sim1" to Moteur.SIM1, "sim2" to Moteur.SIM1 + 1, "sim3" to Moteur.SIM1 + 2, "sim4" to Moteur.SIM1 + 3,
+            "vmin0" to Moteur.VMIN0, "vmax0" to Moteur.VMAX0,
+        ) + (1..3).flatMap { c -> listOf("vol", "acc", "vmin", "vmax").mapIndexed { k, n -> "c$c$n" to Moteur.paramCouche(c, k) } }
         val FX_DEFAUT = listOf(0.6f, 0.5f, 72f, 0.35f, 0.8f)
         private val FX_CLES = listOf("taille", "amorti", "delai", "retour", "volume")
         fun nomPad(pad: Int) = "${"ABCD"[pad % PADS_PAR_TRACK / 16]}${pad % 16 + 1}"
         private fun defaut(param: Int) = when (param) {
-            Moteur.FIN, Moteur.VOLUME, Moteur.FILTRE, Moteur.SUS -> 1.0
+            Moteur.FIN, Moteur.VOLUME, Moteur.FILTRE, Moteur.SUS, Moteur.VMAX0 -> 1.0
+            in Moteur.COUCHE_BASE until Moteur.NB_PARAMS -> if ((param - Moteur.COUCHE_BASE) % 4 == 0 || (param - Moteur.COUCHE_BASE) % 4 == 3) 1.0 else 0.0
             Moteur.REL -> 0.02
             else -> 0.0
         }
@@ -210,6 +216,7 @@ class Projet(private val ctx: Context) {
                 Moteur.copier(a, b, Moteur.lire(a, Moteur.DEBUT), Moteur.lire(a, Moteur.FIN))
                 pads[b].nom = pads[a].nom
                 pads[b].source = pads[a].source
+                for (c in 0 until 3) { pads[b].couches[c] = pads[a].couches[c]; pads[b].nomsCouches[c] = pads[a].nomsCouches[c] }
             }
         }
         tracks[dst].type = tracks[src].type
@@ -456,7 +463,26 @@ class Projet(private val ctx: Context) {
         version++
     }
 
+    /** Charge un son dans la couche [c] (0..2) du pad. */
+    suspend fun chargerCouche(pad: Int, c: Int, uri: Uri) = withContext(Dispatchers.IO) {
+        val (donnees, freq) = Decodeur.decoder(ctx, uri)
+        val f = File(dossierSons, UUID.randomUUID().toString() + ".f32")
+        ecrireF32(f, donnees)
+        Moteur.chargerCouche(pad, c, donnees, freq.toFloat())
+        pads[pad].nomsCouches[c] = nomFichier(uri)
+        pads[pad].couches[c] = "fichier:${f.name}:$freq"
+        version++
+    }
+
+    fun viderCouche(pad: Int, c: Int) {
+        Moteur.viderCouche(pad, c)
+        pads[pad].couches[c] = null
+        pads[pad].nomsCouches[c] = ""
+        version++
+    }
+
     fun vider(pad: Int) {
+        for (c in 0 until 3) if (pads[pad].couches[c] != null) viderCouche(pad, c)
         Moteur.vider(pad)
         pads[pad].nom = ""
         pads[pad].source = null
@@ -470,6 +496,7 @@ class Projet(private val ctx: Context) {
         tranches.take(16).forEachIndexed { i, (a, b) ->
             val dst = src / PADS_PAR_TRACK * PADS_PAR_TRACK + banque * 16 + i
             Moteur.copier(src, dst, a, b)
+            for (c in 0 until 3) { Moteur.viderCouche(dst, c); pads[dst].couches[c] = null; pads[dst].nomsCouches[c] = "" } // une tranche n'a pas de couches
             pads[dst].nom = "$base ${i + 1}"
             pads[dst].source = source
         }
@@ -512,6 +539,9 @@ class Projet(private val ctx: Context) {
         val tab = JSONArray()
         for (p in 0 until NB_PADS) {
             val o = JSONObject().put("nom", pads[p].nom).put("source", pads[p].source ?: JSONObject.NULL)
+            if (pads[p].couches.any { it != null }) o.put("couches", JSONArray().also { a ->
+                for (c in 0 until 3) a.put(JSONObject().put("source", pads[p].couches[c] ?: JSONObject.NULL).put("nom", pads[p].nomsCouches[c]))
+            })
             for ((cle, param) in PARAMS) o.put(cle, Moteur.lire(p, param).toDouble())
             tab.put(o)
         }
@@ -529,7 +559,7 @@ class Projet(private val ctx: Context) {
                     }))
                 }).put("song", so).put("songBoucle", boucleSong).put("changement", changement).put("fx", effets).toString(),
         )
-        val utilises = pads.mapNotNull { it.source }.filter { it.startsWith("fichier:") }.map { it.split(":")[1] }.toSet()
+        val utilises = pads.flatMap { listOf(it.source) + it.couches }.filterNotNull().filter { it.startsWith("fichier:") }.map { it.split(":")[1] }.toSet()
         dossierSons.listFiles()?.forEach { if (it.name !in utilises) it.delete() }
     }
 
@@ -566,6 +596,7 @@ class Projet(private val ctx: Context) {
             val premier = dejaCharges[source]
             if (premier != null) {
                 Moteur.copier(premier, p, 0f, 1f) // même son partagé (tranches)
+                for (c in 0 until 3) Moteur.viderCouche(p, c) // les couches de l'autre pad ne suivent pas
             } else {
                 if (!chargerSource(p, source)) continue
                 dejaCharges[source] = p
@@ -573,6 +604,16 @@ class Projet(private val ctx: Context) {
             pads[p].nom = o.optString("nom")
             pads[p].source = source
             for ((cle, param) in PARAMS) Moteur.regler(p, param, o.optDouble(cle, defaut(param)).toFloat())
+            o.optJSONArray("couches")?.let { a ->
+                for (c in 0 until minOf(3, a.length())) {
+                    val co = a.getJSONObject(c)
+                    val src = if (co.isNull("source")) null else co.getString("source")
+                    if (src != null && chargerSource(p, src, c)) {
+                        pads[p].couches[c] = src
+                        pads[p].nomsCouches[c] = co.optString("nom")
+                    }
+                }
+            }
         }
         val seqs = json.optJSONArray("sequences")
         if (seqs != null) {
@@ -625,8 +666,14 @@ class Projet(private val ctx: Context) {
         }
     }
 
-    private fun chargerSource(pad: Int, source: String): Boolean {
+    private fun chargerSource(pad: Int, source: String, couche: Int = -1): Boolean {
         val parts = source.split(":")
+        if (couche >= 0) {
+            val f = File(dossierSons, parts.getOrNull(1) ?: return false)
+            if (parts[0] != "fichier" || !f.exists()) return false
+            Moteur.chargerCouche(pad, couche, lireF32(f), parts[2].toFloat())
+            return true
+        }
         return when (parts[0]) {
             "kit" -> { Moteur.chargerSonKit(pad, parts[1].toInt()); true }
             "fichier" -> {

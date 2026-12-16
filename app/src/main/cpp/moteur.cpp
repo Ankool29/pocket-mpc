@@ -5,7 +5,8 @@
 namespace pm {
 
 static float valeurParDefaut(int k) {
-    if (k == FIN || k == VOLUME || k == FILTRE || k == SUS) return 1.f;
+    if (k == FIN || k == VOLUME || k == FILTRE || k == SUS || k == VMAX0) return 1.f;
+    if (k >= COUCHE_BASE && ((k - COUCHE_BASE) % 4 == 0 || (k - COUCHE_BASE) % 4 == 3)) return 1.f;  // volume et vél. max des couches
     return k == REL ? 0.02f : 0.f;
 }
 static int64_t modulo(int64_t a, int64_t b) { int64_t r = a % b; return r < 0 ? r + b : r; }
@@ -50,6 +51,7 @@ void Reverbe::traiter(const float* in, float* out, int n, float taille, float am
 Moteur::Moteur() {
     for (int p = 0; p < NB_PADS; ++p) {
         actifs[p].store(nullptr);
+        for (int c = 0; c < NB_COUCHES; ++c) couches[p][c].store(nullptr);
         relacheA[p] = -1;
         picPad[p].store(0.f);
         for (int k = 0; k < NB_PARAMS; ++k) params[p][k].store(valeurParDefaut(k));
@@ -137,12 +139,28 @@ void Moteur::nettoyer() {
                     retraites.end());
 }
 
+void Moteur::definirCouche(int pad, int c, std::shared_ptr<Echantillon> e) {
+    if (!valide(pad) || c < 0 || c >= NB_COUCHES) return;
+    std::lock_guard<std::mutex> l(verrou);
+    auto ancien = std::move(proprioCouches[pad][c]);
+    proprioCouches[pad][c] = std::move(e);
+    couches[pad][c].store(proprioCouches[pad][c].get(), std::memory_order_release);
+    file.pousser({COUPER_PAD, pad, 0.f, -1.f, -1.f});
+    if (ancien) retirer(std::move(ancien));
+}
+
 void Moteur::copier(int src, int dst, float debut, float fin) {
     if (!valide(src) || !valide(dst)) return;
     std::lock_guard<std::mutex> l(verrou);
     auto e = proprietaires[src];
     if (!e) return;
     remplacer(dst, e);
+    for (int c = 0; c < NB_COUCHES; ++c) {  // les couches suivent
+        auto ancien = std::move(proprioCouches[dst][c]);
+        proprioCouches[dst][c] = proprioCouches[src][c];
+        couches[dst][c].store(proprioCouches[dst][c].get(), std::memory_order_release);
+        if (ancien) retirer(std::move(ancien));
+    }
     for (int k = VOLUME; k < NB_PARAMS; ++k) params[dst][k].store(params[src][k].load());
     params[dst][DEBUT].store(debut);
     params[dst][FIN].store(fin);
@@ -188,6 +206,10 @@ void Moteur::copierDepuis(Moteur& src) {
     for (int p = 0; p < NB_PADS; ++p) {
         proprietaires[p] = src.proprietaires[p];
         actifs[p].store(proprietaires[p].get());
+        for (int c = 0; c < NB_COUCHES; ++c) {
+            proprioCouches[p][c] = src.proprioCouches[p][c];
+            couches[p][c].store(proprioCouches[p][c].get());
+        }
         for (int k = 0; k < NB_PARAMS; ++k) params[p][k].store(src.params[p][k].load());
     }
     for (int i = 0; i < NB_SEQ; ++i) {
@@ -299,6 +321,7 @@ Voix* Moteur::lancerVoix(const Echantillon* ech, int pad, float vol, float pan, 
     v->incAtt = 0.f;
     v->incDec = 1.f;
     v->sus = 1.f;
+    v->boucle = false;
     v->inverse = false;
     v->debutPos = deb * dernier;
     v->age = ++horloge;
@@ -306,7 +329,7 @@ Voix* Moteur::lancerVoix(const Echantillon* ech, int pad, float vol, float pan, 
     return v;
 }
 
-void Moteur::demarrerVoix(const Evenement& e, float fs) {
+void Moteur::demarrerVoix(const Evenement& e, float fs, bool suivre) {
     const int p = e.pad;
     if (std::lround(params[p][MODE].load()) == 2) {  // Toggle : une frappe lance, la suivante arrête
         for (auto& v : voix)
@@ -325,23 +348,83 @@ void Moteur::demarrerVoix(const Evenement& e, float fs) {
     }
     float deb = e.debut >= 0.f ? e.debut : params[p][DEBUT].load();
     float fin = e.fin >= 0.f ? e.fin : params[p][FIN].load();
-    float vol = params[p][VOLUME].load() * std::clamp(e.valeur * velTrack[p / PADS_PAR_TRACK].load(), 0.f, 1.f);
-    Voix* v = lancerVoix(actifs[p].load(std::memory_order_acquire), p, vol, params[p][PAN].load(),
-                         params[p][ACCORD].load() + params[p][FIN_ACCORD].load() / 100.f + e.accord, deb, fin, fs);
-    if (!v) return;
-    // Enveloppe de volume
-    const float att = params[p][ATT].load(), dec = params[p][DEC].load();
-    v->sus = std::clamp(params[p][SUS].load(), 0.f, 1.f);
-    v->incDec = dec > 0.f ? (1.f - v->sus) / (dec * fs) : 1.f;
-    if (att > 0.f) {
-        v->env = 0.f;
-        v->etape = 0;
-        v->incAtt = 1.f / (att * fs);
+    const float vel = std::clamp(e.valeur * velTrack[p / PADS_PAR_TRACK].load(), 0.f, 1.f);
+    const float accordPad = params[p][ACCORD].load() + params[p][FIN_ACCORD].load() / 100.f + e.accord;
+    const int mode = (int)std::lround(params[p][MODE].load());
+    const bool boucle = params[p][BOUCLE].load() >= 0.5f && mode != 0;
+    // Prépare une voix : enveloppe, lecture inversée, boucle.
+    auto preparer = [&](Voix* v) {
+        if (!v) return;
+        const float att = params[p][ATT].load(), dec = params[p][DEC].load();
+        v->sus = std::clamp(params[p][SUS].load(), 0.f, 1.f);
+        v->incDec = dec > 0.f ? (1.f - v->sus) / (dec * fs) : 1.f;
+        if (att > 0.f) {
+            v->env = 0.f;
+            v->etape = 0;
+            v->incAtt = 1.f / (att * fs);
+        }
+        if (boucle) {
+            v->boucle = true;
+            v->debBoucle = std::clamp((double)params[p][DEBUT_BOUCLE].load() * (double)(v->ech->images - 1), v->debutPos, v->fin - 2.0);
+            if (v->debBoucle < v->debutPos) v->boucle = false;
+        }
+        if (params[p][INVERSE].load() >= 0.5f) {  // lecture à l'envers, de la fin vers le début
+            v->inverse = true;
+            v->pos = v->fin - 1e-6;
+            v->pas = -v->pas;
+        }
+    };
+    // Couches : 0 = le son du pad, 1..3 = couches en plus.
+    const Echantillon* sons[NB_COUCHES + 1] = {actifs[p].load(std::memory_order_acquire)};
+    for (int c = 0; c < NB_COUCHES; ++c) sons[c + 1] = couches[p][c].load(std::memory_order_acquire);
+    auto lancerCouche = [&](int c) {
+        if (!sons[c]) return;
+        if (c == 0) {
+            preparer(lancerVoix(sons[0], p, params[p][VOLUME].load() * vel, params[p][PAN].load(), accordPad, deb, fin, fs));
+        } else {
+            const int b = COUCHE_BASE + 4 * (c - 1);
+            preparer(lancerVoix(sons[c], p, params[p][VOLUME].load() * params[p][b].load() * vel, params[p][PAN].load(),
+                                accordPad + params[p][b + 1].load(), 0.f, 1.f, fs));
+        }
+    };
+    auto dansPlage = [&](int c) {
+        const float mn = c == 0 ? params[p][VMIN0].load() : params[p][COUCHE_BASE + 4 * (c - 1) + 2].load();
+        const float mx = c == 0 ? params[p][VMAX0].load() : params[p][COUCHE_BASE + 4 * (c - 1) + 3].load();
+        return e.valeur >= mn - 1e-4f && e.valeur <= mx + 1e-4f;
+    };
+    int presentes[NB_COUCHES + 1], nb = 0;
+    for (int c = 0; c <= NB_COUCHES; ++c)
+        if (sons[c]) presentes[nb++] = c;
+    switch ((int)std::lround(params[p][MODE_COUCHES].load())) {
+        case 1:  // vélocité : les couches dont la plage contient la frappe
+            for (int i = 0; i < nb; ++i)
+                if (dansPlage(presentes[i])) lancerCouche(presentes[i]);
+            break;
+        case 2:  // cycle : une couche après l'autre
+            if (nb > 0) lancerCouche(presentes[cycleCouche[p]++ % nb]);
+            break;
+        case 3:  // aléatoire
+            if (nb > 0) {
+                alea = alea * 1664525u + 1013904223u;
+                lancerCouche(presentes[(alea >> 16) % nb]);
+            }
+            break;
+        default:  // simultané : toutes les couches
+            for (int i = 0; i < nb; ++i) lancerCouche(presentes[i]);
+            break;
     }
-    if (params[p][INVERSE].load() >= 0.5f) {  // lecture à l'envers, de la fin vers le début
-        v->inverse = true;
-        v->pos = v->fin - 1e-6;
-        v->pas = -v->pas;
+    // Lecture simultanée : le pad déclenche aussi jusqu'à 4 autres pads de sa track.
+    if (suivre) {
+        const int base = p / PADS_PAR_TRACK * PADS_PAR_TRACK;
+        for (int k = SIM1; k <= SIM4; ++k) {
+            const int cible = (int)std::lround(params[p][k].load()) - 1;
+            if (cible >= 0 && cible < PADS_PAR_TRACK && base + cible != p) {
+                Evenement e2 = e;
+                e2.pad = base + cible;
+                e2.debut = e2.fin = -1.f;
+                demarrerVoix(e2, fs, false);
+            }
+        }
     }
 }
 
@@ -380,6 +463,12 @@ void Moteur::traiterEvenements(float fs) {
                 break;
             case RELACHER:
                 relacherPad(e.pad, fs, relache(e.pad));
+                if (valide(e.pad))
+                    for (int k = SIM1; k <= SIM4; ++k) {
+                        const int cible = (int)std::lround(params[e.pad][k].load()) - 1;
+                        const int q = e.pad / PADS_PAR_TRACK * PADS_PAR_TRACK + cible;
+                        if (cible >= 0 && cible < PADS_PAR_TRACK && q != e.pad) relacherPad(q, fs, relache(q));
+                    }
                 if (enregistre) {
                     int32_t tk; int64_t tr;
                     positionPourPad(e.pad, tk, tr);
@@ -561,7 +650,10 @@ void Moteur::mixer(float* out, float* rev, float* del, int n, float fs) {
         }
         const float* d = v.ech->donnees.data();
         for (int i = 0; i < n; ++i) {
-            if (v.inverse ? v.pos <= v.debutPos : v.pos >= v.fin) { v.active = false; break; }
+            if (v.boucle) {  // boucle entre le point de boucle et la fin
+                if (!v.inverse && v.pos >= v.fin) v.pos = v.debBoucle + std::fmod(v.pos - v.fin, std::max(1.0, v.fin - v.debBoucle));
+                else if (v.inverse && v.pos <= v.debBoucle) v.pos = v.fin - 1e-6;
+            } else if (v.inverse ? v.pos <= v.debutPos : v.pos >= v.fin) { v.active = false; break; }
             if (v.relachee) {
                 v.env -= v.pente;
                 if (v.env <= 0.f) { v.active = false; break; }

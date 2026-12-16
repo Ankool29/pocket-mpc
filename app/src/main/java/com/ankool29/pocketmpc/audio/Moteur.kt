@@ -27,7 +27,15 @@ object Moteur {
     const val FIN_ACCORD = 17 // centièmes de demi-ton
     const val MUTE = 18 // Pad Mixer (0/1)
     const val SOLO = 19
-    const val NB_PARAMS = 20
+    const val BOUCLE = 20
+    const val DEBUT_BOUCLE = 21
+    const val MODE_COUCHES = 22 // 0 simultané, 1 vélocité, 2 cycle, 3 aléatoire
+    const val SIM1 = 23 // SIM1..SIM4 : pad de la track + 1 (0 = aucun)
+    const val VMIN0 = 27
+    const val VMAX0 = 28
+    const val COUCHE_BASE = 29 // couche c (1..3) : COUCHE_BASE + 4 * (c - 1) + (0 volume, 1 accord, 2 vél. min, 3 vél. max)
+    const val NB_PARAMS = 41
+    fun paramCouche(c: Int, k: Int) = COUCHE_BASE + 4 * (c - 1) + k
 
     // Effets généraux
     const val FX_REV_TAILLE = 0
@@ -49,6 +57,9 @@ object Moteur {
     /** [donnees] : stéréo entrelacée G D G D... */
     external fun charger(pad: Int, donnees: FloatArray, frequence: Float)
     external fun chargerSonKit(pad: Int, indice: Int)
+    /** Couche [c] (0..2) en plus du son du pad. */
+    external fun chargerCouche(pad: Int, c: Int, donnees: FloatArray, frequence: Float)
+    external fun viderCouche(pad: Int, c: Int)
     /** Pré-écoute d'un son du Browser, hors des tracks. */
     external fun ecouter(donnees: FloatArray, frequence: Float)
     external fun arreterEcoute()

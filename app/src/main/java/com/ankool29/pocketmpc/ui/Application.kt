@@ -860,7 +860,7 @@ private fun ColumnScope.PageSecondaire(projet: Projet, etat: EtatUi, bib: Biblio
         }
     }
     when (etat.page) {
-        Page.PAD_EDIT -> if (projet.pads[projet.padChoisi(etat)].source != null) Onglets(listOf("Son", "Lecture", "Enveloppe"), etat.ongletPadEdit) { etat.ongletPadEdit = it }
+        Page.PAD_EDIT -> if (projet.pads[projet.padChoisi(etat)].source != null) Onglets(listOf("Son", "Lecture", "Env.", "Couches"), etat.ongletPadEdit) { etat.ongletPadEdit = it }
         Page.PAD_MIX -> Onglets(listOf("Mixage", "Envois", "Filtre"), etat.ongletPadMix) { etat.ongletPadMix = it }
         Page.BROWSER -> BarreBrowser(projet, etat)
         Page.FX -> Onglets(listOf("Inserts", "Général"), etat.ongletFx) { etat.ongletFx = it }
@@ -1345,6 +1345,7 @@ class EtatBrowser {
     var choisi by mutableStateOf<EntreeFichier?>(null)
     var auto by mutableStateOf(true) // pré-écoute dès qu'on touche un son
     var suivant by mutableStateOf(false) // après chargement, passe au pad suivant
+    var couche by mutableIntStateOf(-1) // -1 : son du pad ; 0..2 : couche 2 à 4
     var occupe by mutableStateOf(false)
     var lecture: Job? = null
 }
@@ -1367,9 +1368,9 @@ private fun chargerFichierBrowser(ctx: Context, projet: Projet, etat: EtatUi, sc
     b.occupe = true
     scope.launch {
         try {
-            projet.chargerFichier(pad, uri)
-            Toast.makeText(ctx, "Chargé dans ${Projet.nomPad(pad)}", Toast.LENGTH_SHORT).show()
-            if (b.suivant && etat.padLocal < Projet.PADS_PAR_TRACK - 1) {
+            if (b.couche >= 0) projet.chargerCouche(pad, b.couche, uri) else projet.chargerFichier(pad, uri)
+            Toast.makeText(ctx, "Chargé dans ${Projet.nomPad(pad)}" + if (b.couche >= 0) ", couche ${b.couche + 2}" else "", Toast.LENGTH_SHORT).show()
+            if (b.couche < 0 && b.suivant && etat.padLocal < Projet.PADS_PAR_TRACK - 1) {
                 etat.padLocal += 1
                 etat.banque = etat.padLocal / 16
             }
@@ -1471,7 +1472,7 @@ private fun BarreBrowser(projet: Projet, etat: EtatUi) {
         Choix("AUTO", b.auto, Modifier.height(56.dp), taille = 13) { b.auto = !b.auto }
         Choix("PAD +1", b.suivant, Modifier.height(56.dp), taille = 13) { b.suivant = !b.suivant }
         Bouton(
-            if (b.occupe) "Chargement…" else "CHARGER → ${Projet.nomPad(projet.padChoisi(etat))}",
+            if (b.occupe) "Chargement…" else "CHARGER → ${Projet.nomPad(projet.padChoisi(etat))}" + if (b.couche >= 0) " · C${b.couche + 2}" else "",
             Modifier.weight(1f).height(56.dp), couleur = Couleurs.Rouge, active = b.choisi != null && !b.occupe,
         ) { b.choisi?.let { chargerFichierBrowser(ctx, projet, etat, scope, it.uri) } }
     }
@@ -1679,7 +1680,7 @@ private fun PagePadEdit(projet: Projet, etat: EtatUi) {
     }
 
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Bouton(if (vide) "Charger un son" else "Remplacer", Modifier.weight(1.4f), couleur = Couleurs.RougeSombre) { etat.page = Page.BROWSER }
+        Bouton(if (vide) "Charger un son" else "Remplacer", Modifier.weight(1.4f), couleur = Couleurs.RougeSombre) { etat.browser.couche = -1; etat.page = Page.BROWSER }
         Bouton("Chop", Modifier.weight(0.8f), active = !vide) { etat.page = Page.CHOP }
         Bouton("Vider", Modifier.weight(0.8f), active = !vide) { projet.vider(pad) }
     }
@@ -1738,14 +1739,88 @@ private fun PagePadEdit(projet: Projet, etat: EtatUi) {
                 for (g in 1..8) Choix("$g", groupe == g, taille = 14) { regler(Moteur.GROUPE, g.toFloat()) }
             }
             Aide("Les pads d'un même groupe se coupent entre eux, par exemple charley fermé et charley ouvert.")
+            Titre("Boucle")
+            val boucle = p[Moteur.BOUCLE] >= 0.5f
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Choix("Sans boucle", !boucle, Modifier.weight(1f), taille = 14) { regler(Moteur.BOUCLE, 0f) }
+                Choix("Boucle", boucle, Modifier.weight(1f), taille = 14) {
+                    regler(Moteur.BOUCLE, 1f)
+                    if (p[Moteur.DEBUT_BOUCLE] !in p[Moteur.DEBUT]..p[Moteur.FIN]) regler(Moteur.DEBUT_BOUCLE, p[Moteur.DEBUT])
+                    if (mode == 0) regler(Moteur.MODE, 1f)
+                }
+            }
+            if (boucle) {
+                val pb = p[Moteur.DEBUT_BOUCLE].coerceIn(p[Moteur.DEBUT], p[Moteur.FIN])
+                Reglage("Point de boucle", pb, p[Moteur.DEBUT]..maxOf(p[Moteur.FIN], p[Moteur.DEBUT] + 0.001f), "%.3f s".format(pb * duree), p[Moteur.DEBUT]) { regler(Moteur.DEBUT_BOUCLE, it) }
+            }
+            Aide("En boucle, le son repart du point de boucle à chaque fois qu'il arrive à la fin, tant que le pad est tenu (Note-on) ou jusqu'à la frappe suivante (Toggle). Activer la boucle passe un pad One-shot en Note-on.")
+            Titre("Lecture simultanée")
+            val base = pad / Projet.PADS_PAR_TRACK * Projet.PADS_PAR_TRACK
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                for (k in 0 until 4) {
+                    val cible = p[Moteur.SIM1 + k].roundToInt() - 1
+                    Box(Modifier.weight(1f)) {
+                        MenuValeur(if (cible >= 0) Projet.nomPad(base + cible) else "—", listOf("Aucun" to -1) + (0 until Projet.PADS_PAR_TRACK).filter { base + it != pad }.map { i ->
+                            "${Projet.nomPad(base + i)} ${projet.pads[base + i].nom}".trim() to i
+                        }, actif = cible >= 0) { i -> regler(Moteur.SIM1 + k, (i + 1).toFloat()) }
+                    }
+                }
+            }
+            Aide("Ce pad déclenche aussi jusqu'à 4 autres pads de la track, au même moment et à la même vélocité (par exemple un kick et une basse ensemble).")
         }
-        else -> {
+        2 -> {
             DessinEnveloppe(p[Moteur.ATT], p[Moteur.DEC], p[Moteur.SUS], p[Moteur.REL])
             Reglage("Attaque", p[Moteur.ATT], 0f..2f, secondes(p[Moteur.ATT]), 0f) { regler(Moteur.ATT, it) }
             Reglage("Déclin", p[Moteur.DEC], 0f..2f, secondes(p[Moteur.DEC]), 0f) { regler(Moteur.DEC, it) }
             Reglage("Maintien", p[Moteur.SUS], 0f..1f, pourcent(p[Moteur.SUS]), 1f) { regler(Moteur.SUS, it) }
             Reglage("Relâchement", p[Moteur.REL], 0.005f..3f, secondes(p[Moteur.REL]), 0.02f) { regler(Moteur.REL, it) }
             Aide("Astuce : maintien à 0 % avec un déclin court raccourcit un son (grosse caisse plus sèche). Le relâchement sert en Note-on et en Toggle.")
+        }
+        else -> {
+            val info = projet.pads[pad]
+            Titre("Mode des couches")
+            val mc = p[Moteur.MODE_COUCHES].roundToInt()
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("Simultané", "Vélocité", "Cycle", "Aléatoire").forEachIndexed { i, nom ->
+                    Choix(nom, mc == i, Modifier.weight(1f), taille = 12) { regler(Moteur.MODE_COUCHES, i.toFloat()) }
+                }
+            }
+            Aide(
+                when (mc) {
+                    0 -> "Simultané : toutes les couches jouent ensemble (pour épaissir un son)."
+                    1 -> "Vélocité : chaque couche joue dans sa plage de vélocité (frappe douce, frappe forte)."
+                    2 -> "Cycle : une couche à chaque frappe, l'une après l'autre (round robin)."
+                    else -> "Aléatoire : une couche au hasard à chaque frappe."
+                },
+            )
+            @Composable
+            fun Plage(mn: Int, mx: Int) {
+                Reglage("Vél. min", p[mn], 0f..1f, "${(p[mn] * 127).roundToInt()}", 0f) { regler(mn, minOf(it, p[mx])) }
+                Reglage("Vél. max", p[mx], 0f..1f, "${(p[mx] * 127).roundToInt()}", 1f) { regler(mx, maxOf(it, p[mn])) }
+            }
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Couleurs.Pad).padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("1 · ${info.nom.ifBlank { "Son du pad" }}", color = Couleurs.Texte, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                Aide("Le son du pad, avec tous les réglages des autres onglets.")
+                if (mc == 1) Plage(Moteur.VMIN0, Moteur.VMAX0)
+            }
+            for (c in 1..3) {
+                val src = info.couches[c - 1]
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Couleurs.Pad).padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("${c + 1} · ${if (src == null) "Vide" else info.nomsCouches[c - 1]}", color = if (src == null) Couleurs.Texte2 else Couleurs.Texte, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f))
+                        Bouton(if (src == null) "Charger" else "Remplacer", couleur = Couleurs.RougeSombre, taille = 13) { etat.browser.couche = c - 1; etat.page = Page.BROWSER }
+                        if (src != null) Bouton("✕", Modifier.width(44.dp), couleur = Couleurs.PadVide) { projet.viderCouche(pad, c - 1) }
+                    }
+                    if (src != null) {
+                        val vol = Moteur.paramCouche(c, 0)
+                        val acc = Moteur.paramCouche(c, 1)
+                        Reglage("Volume", p[vol], 0f..1f, pourcent(p[vol]), 1f) { regler(vol, it) }
+                        Reglage("Accord", p[acc], -24f..24f, "%+d".format(p[acc].roundToInt()), 0f, entier = true) { regler(acc, it) }
+                        if (mc == 1) Plage(Moteur.paramCouche(c, 2), Moteur.paramCouche(c, 3))
+                    }
+                }
+            }
+            Aide("Les couches jouent le son en entier. Enveloppe, filtre, inversion et boucle du pad s'appliquent à toutes.")
         }
     }
 }
