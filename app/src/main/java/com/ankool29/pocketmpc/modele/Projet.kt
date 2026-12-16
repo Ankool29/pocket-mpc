@@ -21,6 +21,70 @@ import java.nio.ByteOrder
 import java.util.UUID
 
 /** Une track : un kit de 64 pads (drum) ou un keygroup (futurs moteurs de synthèse). */
+/** Un effet d'insert : type (voir Inserts.NOMS), actif, 4 paramètres normalisés. */
+class InsertInfo {
+    var type by mutableIntStateOf(0)
+    var actif by mutableStateOf(true)
+    val p = mutableStateListOf(0.5f, 0.5f, 0.5f, 0.5f)
+    fun choisir(t: Int) {
+        type = t
+        Inserts.DEFAUTS[t].forEachIndexed { k, v -> p[k] = v }
+        actif = true
+    }
+}
+
+object Inserts {
+    val NOMS = listOf("Aucun", "Filtre", "EQ 3 bandes", "Compresseur", "Saturation", "Bitcrusher")
+    val PARAMS = listOf(
+        listOf("", "", "", ""),
+        listOf("Fréquence", "Résonance", "Type", "Mélange"),
+        listOf("Graves", "Médiums", "Aigus", "Sortie"),
+        listOf("Seuil", "Ratio", "Relâche", "Gain"),
+        listOf("Drive", "Tonalité", "Mélange", "Sortie"),
+        listOf("Bits", "Réduction", "Mélange", "Sortie"),
+    )
+    val DEFAUTS = listOf(
+        listOf(0.5f, 0.5f, 0.5f, 0.5f),
+        listOf(0.6f, 0.3f, 0f, 1f),
+        listOf(0.5f, 0.5f, 0.5f, 0.5f),
+        listOf(0.6f, 0.3f, 0.2f, 0.15f),
+        listOf(0.3f, 0.8f, 1f, 0.6f),
+        listOf(0.5f, 0.2f, 1f, 0.75f),
+    )
+
+    /** Texte de la valeur, dans l'unité de l'effet. */
+    fun texte(type: Int, k: Int, v: Float): String {
+        fun db(x: Float) = "%+.1f dB".format(x)
+        return when (type) {
+            1 -> when (k) {
+                0 -> (20 * Math.pow(1000.0, v.toDouble())).let { if (it >= 1000) "%.1f kHz".format(it / 1000) else "${it.toInt()} Hz" }
+                2 -> if (v < 0.34f) "Passe-bas" else if (v < 0.67f) "Passe-bande" else "Passe-haut"
+                else -> "${(v * 100).toInt()} %"
+            }
+            2 -> db((v - 0.5f) * 24f)
+            3 -> when (k) {
+                0 -> db(-40f + 40f * v)
+                1 -> "%.1f:1".format(1f + 19f * v * v)
+                2 -> "${(20 + 980 * v).toInt()} ms"
+                else -> db(24f * v)
+            }
+            4 -> when (k) {
+                0 -> db(36f * v)
+                1 -> "%.1f kHz".format(Math.pow(20.0, v.toDouble()))
+                2 -> "${(v * 100).toInt()} %"
+                else -> db(-18f + 24f * v)
+            }
+            5 -> when (k) {
+                0 -> "%.1f bits".format(16f - 14f * v)
+                1 -> "÷${1 + (31f * v * v).toInt()}"
+                2 -> "${(v * 100).toInt()} %"
+                else -> db(-18f + 24f * v)
+            }
+            else -> ""
+        }
+    }
+}
+
 class TrackInfo(n: Int) {
     var nom by mutableStateOf("Track $n")
     var type by mutableIntStateOf(0) // 0 : drum kit, 1 : keygroup
@@ -32,6 +96,7 @@ class TrackInfo(n: Int) {
     var pan by mutableStateOf(0f) // balance -1..1
     var envRev by mutableStateOf(0f)
     var envDel by mutableStateOf(0f)
+    val inserts = List(4) { InsertInfo() }
     var active by mutableStateOf(n == 1) // affichée dans le projet (New Track)
 }
 
@@ -237,11 +302,18 @@ class Projet(private val ctx: Context) {
             Moteur.reglerTrack(t, if (tr.mute || (solo && !tr.solo)) 0f else tr.volume)
             Moteur.reglerVelociteTrack(t, tr.velocite)
             Moteur.reglerTrackMix(t, tr.pan, tr.envRev, tr.envDel)
+            appliquerInserts(t)
             appliquerSoloPads(t)
         }
     }
 
     /** Pad Mixer : prévient le moteur si un pad de la track [t] est en solo. */
+    fun appliquerInserts(t: Int) {
+        tracks[t].inserts.forEachIndexed { k, ins ->
+            Moteur.reglerInsert(t, k, if (ins.actif) ins.type else 0, ins.p[0], ins.p[1], ins.p[2], ins.p[3])
+        }
+    }
+
     fun appliquerSoloPads(t: Int) {
         Moteur.reglerSoloPads(t, (0 until PADS_PAR_TRACK).any { Moteur.lire(t * PADS_PAR_TRACK + it, Moteur.SOLO) >= 0.5f })
     }
@@ -452,7 +524,9 @@ class Projet(private val ctx: Context) {
         fichier.writeText(
             JSONObject().put("version", 3).put("pads", tab).put("sequences", seqs)
                 .put("seqCourante", seqCourante).put("trackActive", trackActive).put("tracks", JSONArray().also { a ->
-                    for (t in tracks) a.put(JSONObject().put("nom", t.nom).put("type", t.type).put("volume", t.volume.toDouble()).put("mute", t.mute).put("solo", t.solo).put("arme", t.arme).put("velocite", t.velocite.toDouble()).put("active", t.active).put("pan", t.pan.toDouble()).put("envRev", t.envRev.toDouble()).put("envDel", t.envDel.toDouble()))
+                    for (t in tracks) a.put(JSONObject().put("nom", t.nom).put("type", t.type).put("volume", t.volume.toDouble()).put("mute", t.mute).put("solo", t.solo).put("arme", t.arme).put("velocite", t.velocite.toDouble()).put("active", t.active).put("pan", t.pan.toDouble()).put("envRev", t.envRev.toDouble()).put("envDel", t.envDel.toDouble()).put("inserts", JSONArray().also { ia ->
+                        for (ins in t.inserts) ia.put(JSONObject().put("type", ins.type).put("actif", ins.actif).put("p", JSONArray().also { pa -> ins.p.forEach { pa.put(it.toDouble()) } }))
+                    }))
                 }).put("song", so).put("songBoucle", boucleSong).put("changement", changement).put("fx", effets).toString(),
         )
         val utilises = pads.mapNotNull { it.source }.filter { it.startsWith("fichier:") }.map { it.split(":")[1] }.toSet()
@@ -526,6 +600,15 @@ class Projet(private val ctx: Context) {
                 tracks[t].pan = o.optDouble("pan", 0.0).toFloat()
                 tracks[t].envRev = o.optDouble("envRev", 0.0).toFloat()
                 tracks[t].envDel = o.optDouble("envDel", 0.0).toFloat()
+                o.optJSONArray("inserts")?.let { ia ->
+                    for (k in 0 until minOf(4, ia.length())) {
+                        val io = ia.getJSONObject(k)
+                        val ins = tracks[t].inserts[k]
+                        ins.type = io.optInt("type", 0).coerceIn(0, Inserts.NOMS.lastIndex)
+                        ins.actif = io.optBoolean("actif", true)
+                        io.optJSONArray("p")?.let { pa -> for (j in 0 until minOf(4, pa.length())) ins.p[j] = pa.getDouble(j).toFloat() }
+                    }
+                }
                 if (o.has("active")) tracks[t].active = o.getBoolean("active")
             }
         }

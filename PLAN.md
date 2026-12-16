@@ -37,7 +37,7 @@ Tout nouvel écran suit ces règles.
 | Pad Mixer (148) | Page **Pad Mix** | ✅ | Tranches par pad : fader + vumètre, pan, M/S, envois, filtre. |
 | Sounds (152) | — | ✖ | Presets de plugins. |
 | XYFX (154) | Page **XYFX** (depuis FX) | 🎁 bonus | Pad XY plein écran sur deux paramètres d'effet, retour au relâchement. |
-| Arrange (157) | Remplacé par **Song** | 🟡 | Song simple (séquences × répétitions) : fonctionne, écran à remettre. |
+| Arrange (157) | Remplacé par **Song** | 🟡 | Song simple (séquences × répétitions), écran dans Séq. / Song. |
 | List Edit (189) | — | ✖ | Remplacé par l'éditeur en grille. |
 | Track Edit Mode (195) | Page **Pad Edit** | 🟡 | Fait : son, début/fin avec zoom, accord fin, inversé, One-shot/Note-on/Toggle, mono/poly, groupes mute, enveloppe. À faire : boucle, couches (vélocité, cycle, aléatoire), lecture simultanée. |
 | Grid View (édition des notes) | Page **Grille** (depuis la ligne de temps) | ✅ | Crayon et sélection, déplacer (aimanté sur TC), zoom, piste de vélocité, quantifier, annuler. Pas encore : durée des notes au doigt, copier-coller. |
@@ -50,7 +50,7 @@ Tout nouvel écran suit ces règles.
 | Next Sequence (329) | Page **Séq. / Song**, onglet Séquences | ✅ | Grille des 8 séquences, enchaînement en fin de boucle, à la mesure ou tout de suite. |
 | Song (339) | Page **Séq. / Song**, onglet Song | ✅ | Étapes (séquence × passages), réordonner, boucle sur une étape, étape en cours affichée. |
 | Live Control, MIDI Control, Key Ranges, Pad Color, Clip Matrix (333–505) | — | ✖ | Lié au matériel ou au live avancé. |
-| Effets (inserts et envois) | Page **FX** | 🟡 | Réverbe et délai communs à toutes les tracks. À faire : effets d'insertion par track (filtre, compresseur, saturation, EQ). |
+| Effets (inserts et envois) | Page **FX** (onglets Inserts / Général) | ✅ | 4 inserts par track (filtre, EQ 3 bandes, compresseur, saturation, bitcrusher), ordre réglable ; réverbe et délai communs en envoi. |
 | Sampler (enregistrement) | Page **Sampler** | ⬜ | Enregistrer au micro (ou entrée USB) directement dans un pad. |
 | Q-Links | Page **Q-Link** | 🟡 | Fonctionne, écran masqué : 4 réglages assignables. |
 | DrumSynth (452) et instruments | Tracks **keygroup** | ⬜ | Moteurs de synthèse libres : Plaits, Open303, msfa (DX7). Voir la liste dans la mémoire du projet. |
@@ -64,7 +64,7 @@ Tout nouvel écran suit ces règles.
 3. ~~Séquences et Song~~ (fait).
 4. ~~Grille~~ (fait).
 5. ~~Mixer~~ (fait).
-6. **FX par track** (inserts), puis **Pad Edit** priorité 2 (boucle, couches, lecture simultanée).
+6. ~~FX par track~~ (fait), puis **Pad Edit** priorité 2 (boucle, couches, lecture simultanée).
 7. **Mod** : LFO, vélocité, enveloppe de filtre.
 8. **Sampler** au micro.
 9. **Keygroups** : premier moteur de synthèse (Plaits), gammes et accords sur les pads.

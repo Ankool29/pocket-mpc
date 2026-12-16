@@ -11,6 +11,8 @@
 #include <utility>
 #include <vector>
 
+#include "inserts.h"
+
 namespace pm {
 
 constexpr int NB_TRACKS = 8;
@@ -192,6 +194,12 @@ public:
     // Mixage des tracks : gain effectif (volume, mute et solo déjà appliqués) et crête pour le vumètre
     void reglerTrack(int t, float gain) { if (t >= 0 && t < NB_TRACKS) gainTrack[t].store(gain); }
     // Mixer des tracks : balance (-1..1) et envois de la track, ajoutés à ceux des pads.
+    // Insert [slot] de la track [t] : type (0 = aucun) et 4 paramètres normalisés.
+    void reglerInsert(int t, int slot, int type, const float* p) {
+        if (t < 0 || t >= NB_TRACKS || slot < 0 || slot >= NB_INSERTS) return;
+        for (int k = 0; k < 4; ++k) insP[t][slot][k].store(std::clamp(p[k], 0.f, 1.f));
+        insType[t][slot].store(std::clamp(type, 0, (int)NB_TYPES_INSERT - 1));
+    }
     void reglerTrackMix(int t, float pan, float rev, float del) {
         if (t < 0 || t >= NB_TRACKS) return;
         panTrack[t].store(pan); revTrack[t].store(rev); delTrack[t].store(del);
@@ -261,6 +269,12 @@ private:
     std::atomic<float> fx[NB_FX];
     std::atomic<float> gainTrack[NB_TRACKS], picTrack[NB_TRACKS], velTrack[NB_TRACKS];
     std::atomic<float> panTrack[NB_TRACKS], revTrack[NB_TRACKS], delTrack[NB_TRACKS];
+    static constexpr int NB_INSERTS = 4;
+    std::atomic<int> insType[NB_TRACKS][NB_INSERTS];
+    std::atomic<float> insP[NB_TRACKS][NB_INSERTS][4];
+    EtatInsert etatsIns[NB_TRACKS][NB_INSERTS];  // fil audio seulement
+    float busTrack[NB_TRACKS][2 * BLOC_MAX];
+    bool trackSonne[NB_TRACKS] = {};
     std::atomic<int64_t> absAffiche{0};
     std::atomic<bool> soloPads[NB_TRACKS];
     std::atomic<float> picPad[NB_PADS];

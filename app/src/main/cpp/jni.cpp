@@ -289,6 +289,10 @@ JNIEXPORT void JNICALL FN(repeatDebut)(JNIEnv*, jobject, jint voie, jint pad, jf
 JNIEXPORT void JNICALL FN(repeatFin)(JNIEnv*, jobject, jint voie) { gMoteur.repeatFin(voie); }
 JNIEXPORT void JNICALL FN(reglerFx)(JNIEnv*, jobject, jint i, jfloat v) { gMoteur.reglerFx(i, v); }
 JNIEXPORT void JNICALL FN(reglerTrack)(JNIEnv*, jobject, jint t, jfloat gain) { gMoteur.reglerTrack(t, gain); }
+JNIEXPORT void JNICALL FN(reglerInsert)(JNIEnv*, jobject, jint t, jint slot, jint type, jfloat a, jfloat b, jfloat c, jfloat d) {
+    const float p[4] = {a, b, c, d};
+    gMoteur.reglerInsert(t, slot, type, p);
+}
 JNIEXPORT void JNICALL FN(reglerTrackMix)(JNIEnv*, jobject, jint t, jfloat pan, jfloat rev, jfloat del) { gMoteur.reglerTrackMix(t, pan, rev, del); }
 JNIEXPORT void JNICALL FN(reglerSoloPads)(JNIEnv*, jobject, jint t, jboolean v) { gMoteur.reglerSoloPads(t, v); }
 

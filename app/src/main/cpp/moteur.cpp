@@ -61,6 +61,10 @@ Moteur::Moteur() {
     for (int t = 0; t < NB_TRACKS; ++t) {
         gainTrack[t].store(1.f); picTrack[t].store(0.f); velTrack[t].store(1.f);
         panTrack[t].store(0.f); revTrack[t].store(0.f); delTrack[t].store(0.f);
+        for (int k = 0; k < NB_INSERTS; ++k) {
+            insType[t][k].store(0);
+            for (int j = 0; j < 4; ++j) insP[t][k][j].store(0.5f);
+        }
     }
     clicFort = sonClic(true);
     clicFaible = sonClic(false);
@@ -198,6 +202,10 @@ void Moteur::copierDepuis(Moteur& src) {
         panTrack[t].store(src.panTrack[t].load());
         revTrack[t].store(src.revTrack[t].load());
         delTrack[t].store(src.delTrack[t].load());
+        for (int k = 0; k < NB_INSERTS; ++k) {
+            insType[t][k].store(src.insType[t][k].load());
+            for (int j = 0; j < 4; ++j) insP[t][k][j].store(src.insP[t][k][j].load());
+        }
         velTrack[t].store(src.velTrack[t].load());
         soloPads[t].store(src.soloPads[t].load());
     }
@@ -527,20 +535,19 @@ void Moteur::positionPourPad(int pad, int32_t& tk, int64_t& tourPad) const {
 
 // Mélange les voix, avec le filtre de chaque pad (SVF passe-bas) et les envois vers la réverbe et le délai.
 void Moteur::mixer(float* out, float* rev, float* del, int n, float fs) {
+    for (int t = 0; t < NB_TRACKS; ++t) std::fill(busTrack[t], busTrack[t] + 2 * n, 0.f);
     for (auto& v : voix) {
         if (!v.active) continue;
-        float er = 0.f, ed = 0.f, a1 = 0.f, a2 = 0.f, a3 = 0.f, gt = 1.f, pic = 0.f, bG = 1.f, bD = 1.f;
+        float er = 0.f, ed = 0.f, a1 = 0.f, a2 = 0.f, a3 = 0.f, gt = 1.f, gp = 1.f, pic = 0.f;
         bool filtre = false;
         const int tr = v.pad >= 0 ? v.pad / PADS_PAR_TRACK : -1;
         if (v.pad >= 0) {
             gt = gainTrack[tr].load();
             // Pad Mixer : pad coupé, ou un autre pad de la track en solo
-            if (params[v.pad][MUTE].load() >= 0.5f || (soloPads[tr].load() && params[v.pad][SOLO].load() < 0.5f)) gt = 0.f;
-            er = std::min(1.f, params[v.pad][ENV_REV].load() + revTrack[tr].load());
-            ed = std::min(1.f, params[v.pad][ENV_DEL].load() + delTrack[tr].load());
-            const float bal = std::clamp(panTrack[tr].load(), -1.f, 1.f);  // balance de la track
-            bG = bal > 0.f ? 1.f - bal : 1.f;
-            bD = bal < 0.f ? 1.f + bal : 1.f;
+            if (params[v.pad][MUTE].load() >= 0.5f || (soloPads[tr].load() && params[v.pad][SOLO].load() < 0.5f)) gp = 0.f;
+            er = params[v.pad][ENV_REV].load() * gt;  // envois des pads : avant les inserts, coupés avec la track
+            ed = params[v.pad][ENV_DEL].load() * gt;
+            trackSonne[tr] = true;
             float f = params[v.pad][FILTRE].load();
             if (f < 0.999f) {
                 filtre = true;
@@ -583,17 +590,45 @@ void Moteur::mixer(float* out, float* rev, float* del, int n, float fs) {
                     s[c] = v2;
                 }
             }
-            s[0] *= gt * bG;
-            s[1] *= gt * bD;
-            pic = std::max(pic, std::max(std::fabs(s[0]), std::fabs(s[1])));
-            out[2 * i] += s[0];
-            out[2 * i + 1] += s[1];
+            s[0] *= gp;
+            s[1] *= gp;
+            pic = std::max(pic, std::max(std::fabs(s[0]), std::fabs(s[1])) * gt);
+            float* dst = tr >= 0 ? busTrack[tr] : out;  // les pads passent par le bus de leur track
+            dst[2 * i] += s[0];
+            dst[2 * i + 1] += s[1];
             if (er > 0.f) { rev[2 * i] += s[0] * er; rev[2 * i + 1] += s[1] * er; }
             if (ed > 0.f) { del[2 * i] += s[0] * ed; del[2 * i + 1] += s[1] * ed; }
             v.pos += v.pas;
         }
-        if (tr >= 0 && pic > picTrack[tr].load(std::memory_order_relaxed)) picTrack[tr].store(pic, std::memory_order_relaxed);
         if (v.pad >= 0 && pic > picPad[v.pad].load(std::memory_order_relaxed)) picPad[v.pad].store(pic, std::memory_order_relaxed);
+    }
+    // Bus des tracks : inserts, puis volume, balance et envois de la track (après les inserts).
+    for (int t = 0; t < NB_TRACKS; ++t) {
+        bool inserts = false;
+        for (int k = 0; k < NB_INSERTS; ++k) inserts |= insType[t][k].load(std::memory_order_relaxed) != 0;
+        if (!trackSonne[t] && !inserts) continue;
+        trackSonne[t] = false;
+        float* b = busTrack[t];
+        for (int k = 0; k < NB_INSERTS; ++k) {
+            const int type = insType[t][k].load(std::memory_order_relaxed);
+            if (type == 0) { etatsIns[t][k].type = -1; continue; }
+            float p[4];
+            for (int j = 0; j < 4; ++j) p[j] = insP[t][k][j].load(std::memory_order_relaxed);
+            traiterInsert(etatsIns[t][k], type, p, b, n, fs);
+        }
+        const float g = gainTrack[t].load(), bal = std::clamp(panTrack[t].load(), -1.f, 1.f);
+        const float gG = g * (bal > 0.f ? 1.f - bal : 1.f), gD = g * (bal < 0.f ? 1.f + bal : 1.f);
+        const float er = revTrack[t].load(), ed = delTrack[t].load();
+        float pic = 0.f;
+        for (int i = 0; i < n; ++i) {
+            const float l = b[2 * i] * gG, r = b[2 * i + 1] * gD;
+            out[2 * i] += l;
+            out[2 * i + 1] += r;
+            if (er > 0.f) { rev[2 * i] += l * er; rev[2 * i + 1] += r * er; }
+            if (ed > 0.f) { del[2 * i] += l * ed; del[2 * i + 1] += r * ed; }
+            pic = std::max(pic, std::max(std::fabs(l), std::fabs(r)));
+        }
+        if (pic > picTrack[t].load(std::memory_order_relaxed)) picTrack[t].store(pic, std::memory_order_relaxed);
     }
 }
 

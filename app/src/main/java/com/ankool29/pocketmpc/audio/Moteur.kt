@@ -96,6 +96,8 @@ object Moteur {
     const val PADS_PAR_TRACK = 64
     /** Gain effectif de la track (volume, mute et solo appliqués). */
     external fun reglerTrack(track: Int, gain: Float)
+    /** Insert [slot] (0..3) de la track : type (0 aucun, 1 filtre, 2 EQ, 3 compresseur, 4 saturation, 5 bitcrusher), 4 paramètres 0..1. */
+    external fun reglerInsert(track: Int, slot: Int, type: Int, p0: Float, p1: Float, p2: Float, p3: Float)
     external fun reglerTrackMix(track: Int, pan: Float, rev: Float, del: Float)
     /** Vélocité de la track (1 = 100 %). */
     external fun reglerVelociteTrack(track: Int, velocite: Float)

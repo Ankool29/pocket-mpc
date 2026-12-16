@@ -18,6 +18,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.RepeatMode
 import com.ankool29.pocketmpc.modele.Note
+import com.ankool29.pocketmpc.modele.Inserts
 import android.view.HapticFeedbackConstants
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -122,6 +123,7 @@ class EtatUi {
     var ongletMute by mutableIntStateOf(0)
     var ongletSeq by mutableIntStateOf(0)
     var ongletMixer by mutableIntStateOf(0)
+    var ongletFx by mutableIntStateOf(0)
     var etapeSong by mutableIntStateOf(0)
     var muteSolo by mutableStateOf(false) // la grille Mute met en solo au lieu de couper
     var muteSync by mutableStateOf(false) // changements à la mesure suivante
@@ -847,7 +849,7 @@ private fun ColumnScope.PageSecondaire(projet: Projet, etat: EtatUi, bib: Biblio
                 Page.PAD_EDIT -> PagePadEdit(projet, etat)
                 Page.CHOP -> PageChop(projet, etat)
                 Page.PAD_MIX -> PagePadMix(projet, etat)
-                Page.FX -> PageFx(projet)
+                Page.FX -> PageFx(projet, etat)
                 Page.EDIT -> PageEditTrack(projet)
                 Page.BROWSER -> PageBrowser(projet, etat, bib)
                 Page.MUTE -> PageMute(projet, etat)
@@ -861,6 +863,7 @@ private fun ColumnScope.PageSecondaire(projet: Projet, etat: EtatUi, bib: Biblio
         Page.PAD_EDIT -> if (projet.pads[projet.padChoisi(etat)].source != null) Onglets(listOf("Son", "Lecture", "Enveloppe"), etat.ongletPadEdit) { etat.ongletPadEdit = it }
         Page.PAD_MIX -> Onglets(listOf("Mixage", "Envois", "Filtre"), etat.ongletPadMix) { etat.ongletPadMix = it }
         Page.BROWSER -> BarreBrowser(projet, etat)
+        Page.FX -> Onglets(listOf("Inserts", "Général"), etat.ongletFx) { etat.ongletFx = it }
         Page.MIXER -> {
             Onglets(listOf("Mixage", "Envois"), etat.ongletMixer) { etat.ongletMixer = it }
             Transport(projet, etat)
@@ -2017,7 +2020,53 @@ private fun PageMixer(projet: Projet, etat: EtatUi) {
 // ---------- FX (provisoire : effets généraux et export) ----------
 
 @Composable
-private fun PageFx(projet: Projet) {
+private fun PageFx(projet: Projet, etat: EtatUi) {
+    if (etat.ongletFx == 1) { PageFxGeneral(projet); return }
+    val t = projet.trackActive
+    val tr = projet.tracks[t]
+    Aide("Effets d'insert de ${tr.nom}, appliqués dans l'ordre 1 → 4, avant le fader. Les envois des pads partent avant les inserts, ceux de la track (Mixer) après.")
+    tr.inserts.forEachIndexed { k, ins ->
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Couleurs.Pad).padding(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("${k + 1}", color = Couleurs.Cyan, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(22.dp))
+                Box(Modifier.weight(1f)) {
+                    MenuValeur(Inserts.NOMS[ins.type], Inserts.NOMS.mapIndexed { i, n -> n to i }, actif = ins.type != 0) { i ->
+                        ins.choisir(i)
+                        projet.appliquerInserts(t)
+                    }
+                }
+                if (ins.type != 0) {
+                    Choix(if (ins.actif) "ON" else "OFF", ins.actif, Modifier.width(64.dp), couleur = Couleurs.Vert, taille = 13) { ins.actif = !ins.actif; projet.appliquerInserts(t) }
+                    Bouton("↑", Modifier.width(44.dp), active = k > 0) { echangerInserts(projet, t, k, k - 1) }
+                }
+            }
+            if (ins.type != 0) {
+                for (j in 0 until 4) {
+                    Reglage(Inserts.PARAMS[ins.type][j], ins.p[j], 0f..1f, Inserts.texte(ins.type, j, ins.p[j]), Inserts.DEFAUTS[ins.type][j]) {
+                        ins.p[j] = it
+                        projet.appliquerInserts(t)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Échange deux inserts de la track (pour changer l'ordre). */
+private fun echangerInserts(projet: Projet, t: Int, a: Int, b: Int) {
+    val ia = projet.tracks[t].inserts[a]
+    val ib = projet.tracks[t].inserts[b]
+    val type = ia.type; val actif = ia.actif; val p = ia.p.toList()
+    ia.type = ib.type; ia.actif = ib.actif; for (j in 0 until 4) ia.p[j] = ib.p[j]
+    ib.type = type; ib.actif = actif; for (j in 0 until 4) ib.p[j] = p[j]
+    projet.appliquerInserts(t)
+}
+
+@Composable
+private fun PageFxGeneral(projet: Projet) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var occupe by remember { mutableStateOf(false) }
@@ -2045,7 +2094,7 @@ private fun PageFx(projet: Projet) {
         }
     }
     val fx = projet.fx
-    Aide("Pour l'instant, ces effets sont communs à toutes les tracks.")
+    Aide("Réverbe et délai communs, alimentés par les envois des pads et des tracks.")
     Titre("Réverbe")
     Reglage("Taille", fx[Moteur.FX_REV_TAILLE], 0f..1f, pourcent(fx[Moteur.FX_REV_TAILLE]), 0.6f) { projet.reglerFx(Moteur.FX_REV_TAILLE, it) }
     Reglage("Amorti", fx[Moteur.FX_REV_AMORTI], 0f..1f, pourcent(fx[Moteur.FX_REV_AMORTI]), 0.5f) { projet.reglerFx(Moteur.FX_REV_AMORTI, it) }
