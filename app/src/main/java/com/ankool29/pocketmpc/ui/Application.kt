@@ -19,6 +19,13 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.RepeatMode
 import com.ankool29.pocketmpc.modele.Note
 import com.ankool29.pocketmpc.modele.Inserts
+import com.ankool29.pocketmpc.modele.Mod
+import com.ankool29.pocketmpc.modele.Encodeur
+import com.ankool29.pocketmpc.modele.Cible
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.graphics.StrokeCap
+import kotlin.math.cos
+import kotlin.math.sin
 import android.view.HapticFeedbackConstants
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -124,6 +131,7 @@ class EtatUi {
     var ongletSeq by mutableIntStateOf(0)
     var ongletMixer by mutableIntStateOf(0)
     var ongletFx by mutableIntStateOf(0)
+    var pageMod by mutableIntStateOf(0)
     var etapeSong by mutableIntStateOf(0)
     var muteSolo by mutableStateOf(false) // la grille Mute met en solo au lieu de couper
     var muteSync by mutableStateOf(false) // changements à la mesure suivante
@@ -159,6 +167,7 @@ fun Application(projet: Projet) {
                 actions.forEach { it() }
             }
             etat.posAbs = pos[5]
+            if (etat.lecture && pos[0] >= 0) Mod.rejouer(projet, etat.seqJouee, pos[0])
             if (n++ % 40 == 0) etat.latence = Moteur.latenceMs()
             val niv = Moteur.niveaux()
             for (t in niv.indices) etat.vu[t] = maxOf(niv[t], etat.vu[t] * 0.85f)
@@ -855,6 +864,7 @@ private fun ColumnScope.PageSecondaire(projet: Projet, etat: EtatUi, bib: Biblio
                 Page.MUTE -> PageMute(projet, etat)
                 Page.SEQUENCES -> PageSequences(projet, etat)
                 Page.MIXER -> PageMixer(projet, etat)
+                Page.MOD -> PageMod(projet, etat)
                 else -> Aide("Les modulations arriveront ici.")
             }
         }
@@ -863,6 +873,7 @@ private fun ColumnScope.PageSecondaire(projet: Projet, etat: EtatUi, bib: Biblio
         Page.PAD_EDIT -> if (projet.pads[projet.padChoisi(etat)].source != null) Onglets(listOf("Son", "Lecture", "Env.", "Couches"), etat.ongletPadEdit) { etat.ongletPadEdit = it }
         Page.PAD_MIX -> Onglets(listOf("Mixage", "Envois", "Filtre"), etat.ongletPadMix) { etat.ongletPadMix = it }
         Page.BROWSER -> BarreBrowser(projet, etat)
+        Page.MOD -> Transport(projet, etat)
         Page.FX -> Onglets(listOf("Inserts", "Général"), etat.ongletFx) { etat.ongletFx = it }
         Page.MIXER -> {
             Onglets(listOf("Mixage", "Envois"), etat.ongletMixer) { etat.ongletMixer = it }
@@ -2029,6 +2040,239 @@ private fun PagePadMix(projet: Projet, etat: EtatUi) {
         }
     }
     Aide("Glisse pour régler, double-tape pour la valeur par défaut. Touche le nom d'un pad pour le choisir et l'écouter. Fais défiler les tranches à gauche ou à droite.")
+}
+
+// ---------- Mod : 16 encodeurs façon OXI E16 ----------
+
+@Composable
+private fun PageMod(projet: Projet, etat: EtatUi) {
+    val page = etat.pageMod
+    var shift by remember { mutableStateOf(false) }
+    var edite by remember { mutableIntStateOf(-1) }
+    var dernier by remember { mutableIntStateOf(0) }
+    projet.versionSeq
+    val encs = projet.mod[page]
+    val seqAuto = if (etat.lecture) etat.seqJouee else projet.seqCourante
+    val pistes = projet.sequences[seqAuto].automation
+    etat.tick // l'anneau suit l'automation pendant la lecture
+
+    fun tourner(i: Int, v: Float, nouveau: Boolean) {
+        val e = encs[i]
+        Mod.appliquer(projet, e, v)
+        dernier = i
+        if (etat.enregistrement && etat.lecture && etat.tick >= 0) Mod.enregistrer(projet, etat.seqJouee, Mod.cleAuto(page, i), etat.tick.toInt(), e.valeur, nouveau)
+    }
+    fun cliquer(i: Int) {
+        dernier = i
+        val e = encs[i]
+        if (shift || e.vide()) { edite = if (edite == i) -1 else i; return }
+        when (e.clic) {
+            1 -> tourner(i, e.defaut, true)
+            2 -> tourner(i, if (Mod.position(projet, e) < 0.5f) 1f else 0f, true)
+            3 -> e.fin = !e.fin
+        }
+    }
+
+    // Boîtier : aluminium sombre, SHIFT et écran OLED en haut, 4 x 4 encodeurs
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0xFF2C2D31)).border(1.dp, Color(0xFF45464C), RoundedCornerShape(14.dp)).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.size(58.dp).clip(CircleShape).background(if (shift) Couleurs.Rouge else Color(0xFF3B3C42)).clickable { shift = !shift },
+                contentAlignment = Alignment.Center,
+            ) { Text("SHIFT", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+            val e = encs[dernier]
+            val c = e.cibles.firstOrNull()
+            Column(Modifier.weight(1f).height(66.dp).clip(RoundedCornerShape(6.dp)).background(Color.Black).padding(horizontal = 8.dp, vertical = 4.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("P${page + 1} · E${dernier + 1}", color = Couleurs.Cyan, fontSize = 13.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.weight(1f))
+                    if (etat.enregistrement && etat.lecture) Text("● REC", color = Couleurs.Rouge, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+                    else if (shift) Text("ÉDITION", color = Couleurs.Jaune, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+                }
+                Text(if (c == null) "— libre —" else Mod.nom(projet, c) + if (e.cibles.size > 1) " +${e.cibles.size - 1}" else "", color = Color.White, fontSize = 14.sp, fontFamily = FontFamily.Monospace, maxLines = 1)
+                Text(if (c == null) "SHIFT + toucher : assigner" else Mod.texte(projet, c, Mod.lire(projet, c)), color = Couleurs.Texte2, fontSize = 13.sp, fontFamily = FontFamily.Monospace, maxLines = 1)
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Bouton("◀", Modifier.width(52.dp), active = page > 0) { etat.pageMod = page - 1; edite = -1 }
+            Box(Modifier.weight(1f)) {
+                MenuValeur("PAGE ${page + 1} / ${Mod.NB_PAGES}", (0 until Mod.NB_PAGES).map { p ->
+                    "Page ${p + 1}" + projet.mod[p].count { !it.vide() }.let { if (it > 0) " · $it encodeurs" else "" } to p
+                }) { etat.pageMod = it; edite = -1 }
+            }
+            Bouton("▶", Modifier.width(52.dp), active = page < Mod.NB_PAGES - 1) { etat.pageMod = page + 1; edite = -1 }
+        }
+        for (lig in 0 until 4) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                for (col in 0 until 4) {
+                    val i = lig * 4 + col
+                    val e = encs[i]
+                    EncodeurE16(
+                        e, Mod.position(projet, e), pistes[Mod.cleAuto(page, i)]?.isNotEmpty() == true, edite == i,
+                        e.cibles.firstOrNull()?.let { Mod.nom(projet, it) } ?: "${i + 1}", Modifier.weight(1f),
+                        debut = { Mod.tenus.add(Mod.cleAuto(page, i)) }, fin = { Mod.tenus.remove(Mod.cleAuto(page, i)) },
+                        tourner = { v, nouveau -> tourner(i, v, nouveau) }, cliquer = { cliquer(i) },
+                    )
+                }
+            }
+        }
+    }
+    if (edite < 0) {
+        Aide("Glisse un encodeur vers le haut ou le bas pour le tourner. Toucher = son action de clic. SHIFT puis toucher = assigner l'encodeur (cibles, plage, couleur, clic). Un encodeur libre s'assigne d'un simple toucher. En REC pendant la lecture, les mouvements s'enregistrent dans la séquence et sont rejoués en boucle (point rouge).")
+    } else EditeurEncodeur(projet, etat, page, edite, seqAuto) { edite = -1 }
+}
+
+/** Un encodeur : anneau de LED sur 270°, bouton sombre, glisser verticalement pour tourner. */
+@Composable
+private fun EncodeurE16(
+    e: Encodeur, valeur: Float, automatise: Boolean, edite: Boolean, nom: String, modifier: Modifier,
+    debut: () -> Unit, fin: () -> Unit, tourner: (Float, Boolean) -> Unit, cliquer: () -> Unit,
+) {
+    val couleur = Color(Mod.COULEURS[e.couleur % Mod.COULEURS.size])
+    val actuelle by rememberUpdatedState(valeur)
+    val finAct by rememberUpdatedState(e.fin)
+    val videAct by rememberUpdatedState(e.vide())
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Canvas(
+            Modifier.fillMaxWidth().aspectRatio(1f).pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val bas = awaitPointerEvent().changes.firstOrNull { it.pressed && !it.previousPressed } ?: continue
+                        bas.consume()
+                        var bouge = false
+                        var nouveauTour = true
+                        var v = actuelle
+                        while (true) {
+                            val c = awaitPointerEvent().changes.firstOrNull { it.id == bas.id } ?: break
+                            if (!c.pressed) break
+                            val dy = c.position.y - bas.position.y
+                            if (!bouge && abs(dy) > viewConfiguration.touchSlop && !videAct) { bouge = true; debut() }
+                            if (bouge) {
+                                val course = (if (finAct) 1500.dp else 220.dp).toPx()
+                                v = (v - (c.position.y - c.previousPosition.y) / course).coerceIn(0f, 1f)
+                                tourner(v, nouveauTour).also { nouveauTour = false }
+                            }
+                            c.consume()
+                        }
+                        if (bouge) fin() else cliquer()
+                    }
+                }
+            },
+        ) {
+            val d = size.minDimension
+            val trait = d * 0.09f
+            val r = d / 2f - trait
+            val haut = Offset(size.width / 2f - r, size.height / 2f - r)
+            val taille = Size(2 * r, 2 * r)
+            drawArc(Color(0xFF17181B), 135f, 270f, false, haut, taille, style = Stroke(trait, cap = StrokeCap.Round))
+            if (!e.vide()) drawArc(couleur, 135f, 270f * valeur, false, haut, taille, style = Stroke(trait, cap = StrokeCap.Round))
+            val centre = Offset(size.width / 2f, size.height / 2f)
+            drawCircle(Color(0xFF111114), r - trait * 0.9f, centre)
+            drawCircle(if (edite) Couleurs.Jaune else Color(0xFF3A3B40), r - trait * 0.9f, centre, style = Stroke(2f))
+            val ang = Math.toRadians((135.0 + 270.0 * valeur))
+            val rr = r - trait * 1.6f
+            if (!e.vide()) drawLine(Color.White, centre + Offset((rr * 0.35f * cos(ang)).toFloat(), (rr * 0.35f * sin(ang)).toFloat()), centre + Offset((rr * cos(ang)).toFloat(), (rr * sin(ang)).toFloat()), 4f, StrokeCap.Round)
+            if (e.fin) drawCircle(Color.White, d * 0.05f, centre)
+            if (automatise) drawCircle(Couleurs.Rouge, d * 0.07f, Offset(size.width - d * 0.1f, d * 0.1f))
+        }
+        Text(nom, color = if (e.vide()) Couleurs.Texte2 else Couleurs.Texte, fontSize = 10.sp, maxLines = 1, fontFamily = FontFamily.Monospace)
+    }
+}
+
+/** Assignation d'un encodeur : couleur, clic, cibles avec plage, automation. */
+@Composable
+private fun EditeurEncodeur(projet: Projet, etat: EtatUi, page: Int, i: Int, seqAuto: Int, fermer: () -> Unit) {
+    val e = projet.mod[page][i]
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Couleurs.Pad).padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("ENCODEUR ${i + 1} · PAGE ${page + 1}", color = Couleurs.Texte, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            Bouton("Fermer", taille = 13) { fermer() }
+        }
+        Titre("Couleur de l'anneau")
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Mod.COULEURS.forEachIndexed { k, c ->
+                Box(Modifier.weight(1f).height(34.dp).clip(RoundedCornerShape(8.dp)).background(Color(c)).border(3.dp, if (e.couleur == k) Color.White else Color.Transparent, RoundedCornerShape(8.dp)).clickable { e.couleur = k })
+            }
+        }
+        Titre("Clic de l'encodeur")
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Mod.CLICS.forEachIndexed { k, n -> Choix(n, e.clic == k, Modifier.weight(1f), taille = 12) { e.clic = k } }
+        }
+        Aide(when (e.clic) {
+            0 -> "Le clic ne fait rien."
+            1 -> "Le clic remet la valeur par défaut (${(e.defaut * 100).roundToInt()} %)."
+            2 -> "Le clic bascule entre le minimum et le maximum."
+            else -> "Le clic active le réglage fin (point blanc au centre) : il faut tourner 7 fois plus pour la même course."
+        })
+        if (e.clic == 1) Bouton("Valeur par défaut = position actuelle", Modifier.fillMaxWidth(), taille = 13) { e.defaut = Mod.position(projet, e) }
+        Titre("Cibles (${e.cibles.size} / 4)")
+        e.cibles.forEachIndexed { k, c -> EditeurCible(projet, etat, c, { e.cibles[k] = it }) { e.cibles.removeAt(k) } }
+        if (e.cibles.size < 4) Bouton("+ Cible", Modifier.fillMaxWidth(), couleur = Couleurs.RougeSombre) {
+            val c = Cible(0, projet.padChoisi(etat), Moteur.FILTRE)
+            e.cibles.add(c)
+            if (e.cibles.size == 1) { e.valeur = Mod.position(projet, e); e.defaut = e.valeur }
+        }
+        val piste = projet.sequences[seqAuto].automation[Mod.cleAuto(page, i)]
+        if (piste?.isNotEmpty() == true) Bouton("Effacer l'automation (${projet.nomSequence(seqAuto)})", Modifier.fillMaxWidth(), taille = 13) {
+            projet.sequences[seqAuto].automation.remove(Mod.cleAuto(page, i))
+            projet.signalerAutomation()
+        }
+        if (!e.vide()) Bouton("Libérer l'encodeur", Modifier.fillMaxWidth(), couleur = Couleurs.PadVide, taille = 13) {
+            e.cibles.clear()
+            projet.sequences.forEach { it.automation.remove(Mod.cleAuto(page, i)) }
+            projet.signalerAutomation()
+            fermer()
+        }
+    }
+}
+
+@Composable
+private fun EditeurCible(projet: Projet, etat: EtatUi, c: Cible, changer: (Cible) -> Unit, retirer: () -> Unit) {
+    val tracks = projet.tracksActives
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Couleurs.Panneau).padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(Mod.nom(projet, c), color = Couleurs.Cyan, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f))
+            Bouton("✕", Modifier.width(44.dp), couleur = Couleurs.PadVide) { retirer() }
+        }
+        Ligne {
+            MenuValeur(Mod.TYPES[c.type], Mod.TYPES.mapIndexed { k, n -> n to k }) { k ->
+                if (k != c.type) changer(
+                    when (k) {
+                        0 -> Cible(0, projet.padChoisi(etat), Moteur.FILTRE)
+                        1 -> Cible(1, projet.trackActive, 0)
+                        2 -> Cible(2, projet.trackActive, 0, 0)
+                        else -> Cible(3, 0)
+                    },
+                )
+            }
+            val t = if (c.type == 0) c.a / Projet.PADS_PAR_TRACK else c.a
+            if (c.type in 0..2) MenuValeur("Track ${t + 1}", tracks.map { "${it + 1} · ${projet.tracks[it].nom}" to it }) { nt ->
+                changer(if (c.type == 0) c.copy(a = nt * Projet.PADS_PAR_TRACK + c.a % Projet.PADS_PAR_TRACK) else c.copy(a = nt))
+            }
+            when (c.type) {
+                0 -> {
+                    val base = t * Projet.PADS_PAR_TRACK
+                    MenuValeur(Projet.nomPad(c.a), (0 until Projet.PADS_PAR_TRACK).map { "${Projet.nomPad(base + it)} ${projet.pads[base + it].nom}".trim() to base + it }) { changer(c.copy(a = it)) }
+                    MenuValeur(Mod.PARAMS_PAD.firstOrNull { it.first == c.b }?.second ?: "?", Mod.PARAMS_PAD.map { it.second to it.first }) { changer(c.copy(b = it)) }
+                }
+                1 -> MenuValeur(Mod.PARAMS_TRACK[c.b], Mod.PARAMS_TRACK.mapIndexed { k, n -> n to k }) { changer(c.copy(b = it)) }
+                2 -> {
+                    val ins = projet.tracks[c.a].inserts
+                    MenuValeur("Insert ${c.b + 1}", (0 until 4).map { "Insert ${it + 1} · ${Inserts.NOMS[ins[it].type]}" to it }) { changer(c.copy(b = it)) }
+                    val noms = Inserts.PARAMS[ins[c.b].type]
+                    MenuValeur(noms[c.c].ifBlank { "Param. ${c.c + 1}" }, (0 until 4).map { noms[it].ifBlank { "Param. ${it + 1}" } to it }) { changer(c.copy(c = it)) }
+                }
+                else -> MenuValeur(Mod.PARAMS_GENERAL[c.a], Mod.PARAMS_GENERAL.mapIndexed { k, n -> n to k }) { changer(c.copy(a = it)) }
+            }
+        }
+        if (c.type == 2 && projet.tracks[c.a].inserts[c.b].type == 0) Aide("Cet emplacement n'a pas encore d'effet : choisis-en un dans FX → Inserts.")
+        val pl = Mod.plage(c)
+        fun reel(n: Float) = pl.start + n * (pl.endInclusive - pl.start)
+        Reglage("Min", c.min, 0f..1f, Mod.texte(projet, c, reel(c.min)), 0f) { changer(c.copy(min = it)) }
+        Reglage("Max", c.max, 0f..1f, Mod.texte(projet, c, reel(c.max)), 1f) { changer(c.copy(max = it)) }
+    }
 }
 
 // ---------- Mixer des tracks ----------

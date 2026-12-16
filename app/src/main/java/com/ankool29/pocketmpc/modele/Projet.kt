@@ -151,6 +151,13 @@ class Projet(private val ctx: Context) {
         }
     }
 
+    // ---------- Mod (encodeurs façon OXI E16) ----------
+
+    val mod = List(Mod.NB_PAGES) { List(16) { Encodeur() } }
+
+    /** Une piste d'automation vient d'apparaître ou de disparaître : rafraîchit l'affichage. */
+    fun signalerAutomation() { versionSeq++ }
+
     // ---------- Séquences ----------
 
     val sequences = List(NB_SEQ) { Sequenceur() }
@@ -196,6 +203,8 @@ class Projet(private val ctx: Context) {
         sequences[dst].apply {
             bpm = a.bpm; mesures = a.mesures; grille = a.grille; swing = a.swing
             metronome = a.metronome; decompte = a.decompte
+            automation.clear()
+            a.automation.forEach { (k, v) -> automation[k] = v.toMutableList() }
             notes.clear()
             notes.addAll(a.notes.map { it.copy(sauterTour = -1) })
         }
@@ -245,6 +254,8 @@ class Projet(private val ctx: Context) {
         sequences[cible].apply {
             bpm = src.bpm; mesures = src.mesures; grille = src.grille; swing = src.swing
             metronome = src.metronome; decompte = src.decompte
+            automation.clear()
+            src.automation.forEach { (k, v) -> automation[k] = v.toMutableList() }
             notes.clear()
             notes.addAll(src.notes.map { it.copy(sauterTour = -1) })
         }
@@ -557,7 +568,7 @@ class Projet(private val ctx: Context) {
                     for (t in tracks) a.put(JSONObject().put("nom", t.nom).put("type", t.type).put("volume", t.volume.toDouble()).put("mute", t.mute).put("solo", t.solo).put("arme", t.arme).put("velocite", t.velocite.toDouble()).put("active", t.active).put("pan", t.pan.toDouble()).put("envRev", t.envRev.toDouble()).put("envDel", t.envDel.toDouble()).put("inserts", JSONArray().also { ia ->
                         for (ins in t.inserts) ia.put(JSONObject().put("type", ins.type).put("actif", ins.actif).put("p", JSONArray().also { pa -> ins.p.forEach { pa.put(it.toDouble()) } }))
                     }))
-                }).put("song", so).put("songBoucle", boucleSong).put("changement", changement).put("fx", effets).toString(),
+                }).put("song", so).put("songBoucle", boucleSong).put("changement", changement).put("fx", effets).put("mod", Mod.versJson(mod)).toString(),
         )
         val utilises = pads.flatMap { listOf(it.source) + it.couches }.filterNotNull().filter { it.startsWith("fichier:") }.map { it.split(":")[1] }.toSet()
         dossierSons.listFiles()?.forEach { if (it.name !in utilises) it.delete() }
@@ -568,6 +579,7 @@ class Projet(private val ctx: Context) {
         for (n in s.notes) notes.put(JSONArray().put(n.tick).put(n.pad).put(n.velocite.toDouble()).put(n.longueur).put(n.accord.toDouble()))
         return JSONObject().put("nom", s.nom).put("bpm", s.bpm.toDouble()).put("mesures", s.mesures).put("grille", s.grille)
             .put("swing", s.swing).put("longueursTracks", JSONArray(s.longueursTracks.toList())).put("clic", s.metronome).put("decompte", s.decompte).put("notes", notes)
+            .put("auto", JSONObject().also { au -> for ((cle, pts) in s.automation) if (pts.isNotEmpty()) au.put("$cle", JSONArray().also { a -> pts.forEach { a.put(JSONArray().put(it.first).put(it.second.toDouble())) } }) })
     }
 
     private fun depuisJson(js: JSONObject, s: Sequenceur) {
@@ -579,6 +591,12 @@ class Projet(private val ctx: Context) {
         js.optJSONArray("longueursTracks")?.let { a -> for (t in 0 until minOf(8, a.length())) s.longueursTracks[t] = a.getInt(t) }
         s.metronome = if (js.has("clic")) js.optInt("clic", 1) else if (js.optBoolean("metronome", true)) 1 else 0
         s.decompte = js.optBoolean("decompte", false)
+        js.optJSONObject("auto")?.let { au ->
+            for (cle in au.keys()) {
+                val a = au.getJSONArray(cle)
+                s.automation[cle.toInt()] = MutableList(a.length()) { a.getJSONArray(it).let { p -> p.getInt(0) to p.getDouble(1).toFloat() } }
+            }
+        }
         val n = js.optJSONArray("notes") ?: return
         for (i in 0 until n.length()) {
             val a = n.getJSONArray(i)
@@ -659,6 +677,7 @@ class Projet(private val ctx: Context) {
                 song.add(e.getInt(0).coerceIn(0, NB_SEQ - 1) to e.getInt(1).coerceIn(1, 99))
             }
         }
+        json.optJSONArray("mod")?.let { Mod.depuisJson(it, mod) }
         boucleSong = json.optInt("songBoucle", -1)
         changement = json.optInt("changement", 0).coerceIn(0, 2)
         json.optJSONObject("fx")?.let { e ->

@@ -55,6 +55,8 @@ class Sequenceur {
     val longueur get() = mesures * Quantif.TICKS_MESURE
     /** Longueur propre de chaque track en mesures (0 : suit la séquence). */
     val longueursTracks = IntArray(8)
+    /** Automation de la page Mod : clé = page * 16 + encodeur, points (tick, position 0..1) triés. */
+    val automation = HashMap<Int, MutableList<Pair<Int, Float>>>()
 
     fun longueurTrack(t: Int) = if (longueursTracks[t] > 0) longueursTracks[t] * Quantif.TICKS_MESURE else longueur
 
@@ -136,5 +138,5 @@ class Sequenceur {
         notes.addAll(copies)
     }
 
-    fun effacerTout() { notes.clear() }
+    fun effacerTout() { notes.clear(); automation.clear() }
 }

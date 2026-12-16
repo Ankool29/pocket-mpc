@@ -41,7 +41,7 @@ Tout nouvel écran suit ces règles.
 | List Edit (189) | — | ✖ | Remplacé par l'éditeur en grille. |
 | Track Edit Mode (195) | Page **Pad Edit** | ✅ | Son, début/fin avec zoom, accord fin, inversé, One-shot/Note-on/Toggle, mono/poly, groupes mute, enveloppe, boucle, 4 couches (simultané, vélocité, cycle, aléatoire), lecture simultanée de 4 pads. |
 | Grid View (édition des notes) | Page **Grille** (depuis la ligne de temps) | ✅ | Crayon et sélection, déplacer (aimanté sur TC), zoom, piste de vélocité, quantifier, annuler. Pas encore : durée des notes au doigt, copier-coller. |
-| Mod Matrix (254), LFO (259) | Page **Mod** | ⬜ | LFO (forme, vitesse, synchro) vers hauteur, filtre, volume, pan ; vélocité vers filtre et hauteur ; enveloppe de filtre. |
+| Mod Matrix (254), LFO (259) | Page **Mod** façon OXI E16 | ✅ | 12 pages de 16 encodeurs, jusqu à 4 cibles par encodeur (pad, track, insert, général) avec plage min/max, couleur d anneau, clic (défaut, bascule, réglage fin), automation enregistrée dans la séquence. Plus tard : LFO, morphing entre deux jeux de valeurs. |
 | Track Mute (267) | Page **Mute** (bouton MUTE de la page principale) | ✅ | Grille des tracks, mode Mute ou Solo, « À la mesure », tout rétablir. |
 | Pad Mute (271) | Page **Mute**, onglet Pads | ✅ | Même chose pour les pads de la track. |
 | Sample Edit (278), Trim (281) | Pad Edit, onglet Son | 🟡 | Début/fin faits. Traitements à faire plus tard : normaliser, fondu, silence, extraire. |
@@ -52,7 +52,7 @@ Tout nouvel écran suit ces règles.
 | Live Control, MIDI Control, Key Ranges, Pad Color, Clip Matrix (333–505) | — | ✖ | Lié au matériel ou au live avancé. |
 | Effets (inserts et envois) | Page **FX** (onglets Inserts / Général) | ✅ | 4 inserts par track (filtre, EQ 3 bandes, compresseur, saturation, bitcrusher), ordre réglable ; réverbe et délai communs en envoi. |
 | Sampler (enregistrement) | Page **Sampler** | ⬜ | Enregistrer au micro (ou entrée USB) directement dans un pad. |
-| Q-Links | Page **Q-Link** | 🟡 | Fonctionne, écran masqué : 4 réglages assignables. |
+| Q-Links | Remplacés par la page **Mod** (E16) | ✖ | Les 16 encodeurs assignables les remplacent. |
 | DrumSynth (452) et instruments | Tracks **keygroup** | ⬜ | Moteurs de synthèse libres : Plaits, Open303, msfa (DX7). Voir la liste dans la mémoire du projet. |
 | Pages propres à l'app | Tempo, Édit (track) | ✅ / 🟡 | Tempo : BPM, tap, quantification, swing, longueur, métronome. Édit : nom et type de la track. |
 | Export | Page FX | ✅ | WAV de la séquence, du Song, des pads. Kits .xpm pour la MPC : plus tard (il faut un fichier .xpm d'exemple). |
@@ -65,10 +65,10 @@ Tout nouvel écran suit ces règles.
 4. ~~Grille~~ (fait).
 5. ~~Mixer~~ (fait).
 6. ~~FX par track~~ et ~~Pad Edit priorité 2~~ (faits).
-7. **Mod** : LFO, vélocité, enveloppe de filtre.
+7. ~~Mod (E16)~~ (fait).
 8. **Sampler** au micro.
 9. **Keygroups** : premier moteur de synthèse (Plaits), gammes et accords sur les pads.
-10. Retour des **Q-Links**, kits **.xpm**.
+10. Kits **.xpm**.
 
 ## Bonus (si l'envie vient)
 
