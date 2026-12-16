@@ -61,6 +61,28 @@ object Mod {
 
     fun cleAuto(page: Int, enc: Int) = page * 16 + enc
 
+    // ---------- Learn : l'encodeur prend le prochain réglage bougé dans l'app ----------
+
+    /** Encodeur en attente (page, encodeur), ou null. */
+    var apprentissage by mutableStateOf<Pair<Int, Int>?>(null)
+    /** Appelé après un learn réussi, avec le texte à afficher. */
+    var surAppris: ((String) -> Unit)? = null
+
+    /** À appeler quand l'utilisateur bouge un réglage : si un learn attend, ce réglage devient une cible. */
+    fun apprendre(projet: Projet, c: Cible) {
+        val (page, i) = apprentissage ?: return
+        if (c.type == 0 && PARAMS_PAD.none { it.first == c.b }) return
+        val e = projet.mod[page][i]
+        apprentissage = null
+        val existe = e.cibles.indexOfFirst { it.type == c.type && it.a == c.a && it.b == c.b && it.c == c.c }
+        if (existe < 0) {
+            if (e.cibles.size >= 4) e.cibles.removeAt(e.cibles.lastIndex)
+            e.cibles.add(c)
+        }
+        if (e.cibles.size == 1) { e.valeur = position(projet, e); e.defaut = e.valeur }
+        surAppris?.invoke("Encodeur ${i + 1} (page ${page + 1}) ← ${nom(projet, c)}")
+    }
+
     /** Valeur réelle d'une cible (dans son unité). */
     fun lire(projet: Projet, c: Cible): Float = when (c.type) {
         0 -> Moteur.lire(c.a, c.b)
@@ -134,9 +156,12 @@ object Mod {
         val l = s.longueur
         val t = Math.floorMod(tick, l)
         val piste = s.automation.getOrPut(cle) { mutableListOf() }
-        val avant = if (nouveau) t else dernierTick[cle] ?: t
-        if (t >= avant) piste.removeAll { it.first in avant..t }
-        else piste.removeAll { it.first >= avant || it.first <= t } // la boucle a repris au début
+        val avant = if (nouveau) null else dernierTick[cle]
+        when {
+            avant == null || avant == t -> piste.removeAll { it.first == t }
+            t > avant -> piste.removeAll { it.first > avant && it.first <= t } // garde le point précédent
+            else -> piste.removeAll { it.first > avant || it.first <= t } // la boucle a repris au début
+        }
         piste.add(t to v)
         piste.sortBy { it.first }
         dernierTick[cle] = t

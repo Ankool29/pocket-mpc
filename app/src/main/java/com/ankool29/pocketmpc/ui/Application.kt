@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.graphics.StrokeCap
 import kotlin.math.cos
 import kotlin.math.sin
+import androidx.compose.ui.text.style.TextOverflow
 import android.view.HapticFeedbackConstants
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -182,10 +183,24 @@ fun Application(projet: Projet) {
     BackHandler(enabled = etat.page != Page.PRINCIPALE) {
         etat.page = if (etat.page == Page.CHOP || etat.page == Page.BROWSER) Page.PAD_EDIT else Page.PRINCIPALE
     }
+    val ctxLearn = LocalContext.current
+    DisposableEffect(Unit) {
+        Mod.surAppris = { Toast.makeText(ctxLearn, it, Toast.LENGTH_LONG).show() }
+        onDispose { Mod.surAppris = null }
+    }
     Column(
         Modifier.fillMaxSize().background(Couleurs.Fond).systemBarsPadding().padding(horizontal = 10.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        Mod.apprentissage?.let { (pg, enc) ->
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Couleurs.Jaune).padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text("LEARN · encodeur ${enc + 1} (page ${pg + 1}) : bouge un réglage", color = Color.Black, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Bouton("Annuler", taille = 13) { Mod.apprentissage = null }
+            }
+        }
         when (etat.page) {
             Page.PRINCIPALE -> PagePrincipale(projet, etat)
             Page.PADS -> PagePads(projet, etat)
@@ -267,6 +282,7 @@ private fun ColumnScope.PagePrincipale(projet: Projet, etat: EtatUi) {
         FaderVumetre(track.volume, etat.vu[projet.trackActive], Modifier.width(96.dp).fillMaxHeight()) {
             track.volume = it
             projet.appliquerMix()
+            Mod.apprendre(projet, Cible(1, projet.trackActive, 0))
         }
         Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1680,6 +1696,7 @@ private fun PagePadEdit(projet: Projet, etat: EtatUi) {
     fun regler(i: Int, x: Float) {
         p[i] = x
         Moteur.regler(pad, i, x)
+        Mod.apprendre(projet, Cible(0, pad, i))
     }
     val onglet = etat.ongletPadEdit
     var vue by remember(pad, v) { mutableStateOf(0f to 1f) }
@@ -1975,6 +1992,7 @@ private fun PagePadMix(projet: Projet, etat: EtatUi) {
     fun regler(i: Int, param: Int, x: Float) {
         p[i][param] = x
         Moteur.regler(base + i, param, x)
+        Mod.apprendre(projet, Cible(0, base + i, param))
         if (param == Moteur.SOLO) projet.appliquerSoloPads(t)
     }
     // Vumètres des pads
@@ -2085,14 +2103,14 @@ private fun PageMod(projet: Projet, etat: EtatUi) {
             ) { Text("SHIFT", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
             val e = encs[dernier]
             val c = e.cibles.firstOrNull()
-            Column(Modifier.weight(1f).height(66.dp).clip(RoundedCornerShape(6.dp)).background(Color.Black).padding(horizontal = 8.dp, vertical = 4.dp)) {
+            Column(Modifier.weight(1f).heightIn(min = 66.dp).clip(RoundedCornerShape(6.dp)).background(Color.Black).padding(horizontal = 8.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("P${page + 1} · E${dernier + 1}", color = Couleurs.Cyan, fontSize = 13.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.weight(1f))
                     if (etat.enregistrement && etat.lecture) Text("● REC", color = Couleurs.Rouge, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
                     else if (shift) Text("ÉDITION", color = Couleurs.Jaune, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
                 }
-                Text(if (c == null) "— libre —" else Mod.nom(projet, c) + if (e.cibles.size > 1) " +${e.cibles.size - 1}" else "", color = Color.White, fontSize = 14.sp, fontFamily = FontFamily.Monospace, maxLines = 1)
-                Text(if (c == null) "SHIFT + toucher : assigner" else Mod.texte(projet, c, Mod.lire(projet, c)), color = Couleurs.Texte2, fontSize = 13.sp, fontFamily = FontFamily.Monospace, maxLines = 1)
+                Text(if (c == null) "— libre —" else Mod.nom(projet, c) + if (e.cibles.size > 1) " +${e.cibles.size - 1}" else "", color = Color.White, fontSize = 13.sp, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(if (c == null) "SHIFT + toucher : assigner" else Mod.texte(projet, c, Mod.lire(projet, c)), color = Couleurs.Jaune, fontSize = 13.sp, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -2190,6 +2208,11 @@ private fun EditeurEncodeur(projet: Projet, etat: EtatUi, page: Int, i: Int, seq
             Text("ENCODEUR ${i + 1} · PAGE ${page + 1}", color = Couleurs.Texte, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f))
             Bouton("✓ Terminé", couleur = Couleurs.RougeSombre, taille = 13) { fermer() }
         }
+        Bouton(if (e.vide()) "LEARN : bouger un réglage pour l'assigner" else "LEARN : ajouter une cible", Modifier.fillMaxWidth().height(54.dp), couleur = Color(0xFF8A7A10)) {
+            Mod.apprentissage = page to i
+            fermer()
+        }
+        Aide("Après LEARN, va sur n'importe quelle page (Pad Edit, Pad Mix, Mixer, FX…) et bouge un réglage : il est assigné à cet encodeur. Ou choisis une cible à la main plus bas.")
         Titre("Couleur de l'anneau")
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Mod.COULEURS.forEachIndexed { k, c ->
@@ -2311,12 +2334,12 @@ private fun PageMixer(projet: Projet, etat: EtatUi) {
                 Choix("REC", tr.arme, Modifier.fillMaxWidth(), taille = 12) { tr.arme = !tr.arme }
                 when (onglet) {
                     0 -> {
-                        PanMini(tr.pan) { tr.pan = it; projet.appliquerMix() }
-                        FaderVumetre(tr.volume, etat.vu[t], Modifier.fillMaxWidth().weight(1f)) { tr.volume = it; projet.appliquerMix() }
+                        PanMini(tr.pan) { tr.pan = it; projet.appliquerMix(); Mod.apprendre(projet, Cible(1, t, 1)) }
+                        FaderVumetre(tr.volume, etat.vu[t], Modifier.fillMaxWidth().weight(1f)) { tr.volume = it; projet.appliquerMix(); Mod.apprendre(projet, Cible(1, t, 0)) }
                     }
                     else -> Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        BarreVerticale("RÉV.", tr.envRev, 0f..1f, pourcent(tr.envRev), 0f, Modifier.weight(1f).fillMaxHeight()) { tr.envRev = it; projet.appliquerMix() }
-                        BarreVerticale("DÉL.", tr.envDel, 0f..1f, pourcent(tr.envDel), 0f, Modifier.weight(1f).fillMaxHeight()) { tr.envDel = it; projet.appliquerMix() }
+                        BarreVerticale("RÉV.", tr.envRev, 0f..1f, pourcent(tr.envRev), 0f, Modifier.weight(1f).fillMaxHeight()) { tr.envRev = it; projet.appliquerMix(); Mod.apprendre(projet, Cible(1, t, 2)) }
+                        BarreVerticale("DÉL.", tr.envDel, 0f..1f, pourcent(tr.envDel), 0f, Modifier.weight(1f).fillMaxHeight()) { tr.envDel = it; projet.appliquerMix(); Mod.apprendre(projet, Cible(1, t, 3)) }
                     }
                 }
             }
@@ -2331,10 +2354,10 @@ private fun PageMixer(projet: Projet, etat: EtatUi) {
             Text("Général", color = Couleurs.Texte2, fontSize = 12.sp)
             if (onglet == 0) {
                 val vol = projet.fx[Moteur.FX_VOLUME]
-                FaderVumetre(vol / 0.8f, projet.tracksActives.maxOfOrNull { etat.vu[it] } ?: 0f, Modifier.fillMaxWidth().weight(1f)) { projet.reglerFx(Moteur.FX_VOLUME, it * 0.8f) }
+                FaderVumetre(vol / 0.8f, projet.tracksActives.maxOfOrNull { etat.vu[it] } ?: 0f, Modifier.fillMaxWidth().weight(1f)) { projet.reglerFx(Moteur.FX_VOLUME, it * 0.8f); Mod.apprendre(projet, Cible(3, 3)) }
             } else Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                BarreVerticale("RÉV.", projet.fx[Moteur.FX_REV_TAILLE], 0f..1f, pourcent(projet.fx[Moteur.FX_REV_TAILLE]), 0.6f, Modifier.weight(1f).fillMaxHeight()) { projet.reglerFx(Moteur.FX_REV_TAILLE, it) }
-                BarreVerticale("RET.", projet.fx[Moteur.FX_DEL_RETOUR], 0f..0.95f, pourcent(projet.fx[Moteur.FX_DEL_RETOUR]), 0.35f, Modifier.weight(1f).fillMaxHeight()) { projet.reglerFx(Moteur.FX_DEL_RETOUR, it) }
+                BarreVerticale("RÉV.", projet.fx[Moteur.FX_REV_TAILLE], 0f..1f, pourcent(projet.fx[Moteur.FX_REV_TAILLE]), 0.6f, Modifier.weight(1f).fillMaxHeight()) { projet.reglerFx(Moteur.FX_REV_TAILLE, it); Mod.apprendre(projet, Cible(3, 0)) }
+                BarreVerticale("RET.", projet.fx[Moteur.FX_DEL_RETOUR], 0f..0.95f, pourcent(projet.fx[Moteur.FX_DEL_RETOUR]), 0.35f, Modifier.weight(1f).fillMaxHeight()) { projet.reglerFx(Moteur.FX_DEL_RETOUR, it); Mod.apprendre(projet, Cible(3, 2)) }
             }
         }
     }
@@ -2371,6 +2394,7 @@ private fun PageFx(projet: Projet, etat: EtatUi) {
                 for (j in 0 until 4) {
                     Reglage(Inserts.PARAMS[ins.type][j], ins.p[j], 0f..1f, Inserts.texte(ins.type, j, ins.p[j]), Inserts.DEFAUTS[ins.type][j]) {
                         ins.p[j] = it
+                        Mod.apprendre(projet, Cible(2, t, k, j))
                         projet.appliquerInserts(t)
                     }
                 }
@@ -2420,16 +2444,16 @@ private fun PageFxGeneral(projet: Projet) {
     val fx = projet.fx
     Aide("Réverbe et délai communs, alimentés par les envois des pads et des tracks.")
     Titre("Réverbe")
-    Reglage("Taille", fx[Moteur.FX_REV_TAILLE], 0f..1f, pourcent(fx[Moteur.FX_REV_TAILLE]), 0.6f) { projet.reglerFx(Moteur.FX_REV_TAILLE, it) }
-    Reglage("Amorti", fx[Moteur.FX_REV_AMORTI], 0f..1f, pourcent(fx[Moteur.FX_REV_AMORTI]), 0.5f) { projet.reglerFx(Moteur.FX_REV_AMORTI, it) }
+    Reglage("Taille", fx[Moteur.FX_REV_TAILLE], 0f..1f, pourcent(fx[Moteur.FX_REV_TAILLE]), 0.6f) { projet.reglerFx(Moteur.FX_REV_TAILLE, it); Mod.apprendre(projet, Cible(3, 0)) }
+    Reglage("Amorti", fx[Moteur.FX_REV_AMORTI], 0f..1f, pourcent(fx[Moteur.FX_REV_AMORTI]), 0.5f) { projet.reglerFx(Moteur.FX_REV_AMORTI, it); Mod.apprendre(projet, Cible(3, 1)) }
     Titre("Délai (calé sur le tempo)")
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         for ((t, nom) in listOf(96f to "1/4", 72f to "1/8.", 48f to "1/8", 24f to "1/16")) {
             Choix(nom, fx[Moteur.FX_DEL_TICKS] == t, Modifier.weight(1f)) { projet.reglerFx(Moteur.FX_DEL_TICKS, t) }
         }
     }
-    Reglage("Retour", fx[Moteur.FX_DEL_RETOUR], 0f..0.9f, pourcent(fx[Moteur.FX_DEL_RETOUR]), 0.35f) { projet.reglerFx(Moteur.FX_DEL_RETOUR, it) }
-    Reglage("Volume général", fx[Moteur.FX_VOLUME], 0f..1.2f, pourcent(fx[Moteur.FX_VOLUME]), 0.8f) { projet.reglerFx(Moteur.FX_VOLUME, it) }
+    Reglage("Retour", fx[Moteur.FX_DEL_RETOUR], 0f..0.9f, pourcent(fx[Moteur.FX_DEL_RETOUR]), 0.35f) { projet.reglerFx(Moteur.FX_DEL_RETOUR, it); Mod.apprendre(projet, Cible(3, 2)) }
+    Reglage("Volume général", fx[Moteur.FX_VOLUME], 0f..1.2f, pourcent(fx[Moteur.FX_VOLUME]), 0.8f) { projet.reglerFx(Moteur.FX_VOLUME, it); Mod.apprendre(projet, Cible(3, 3)) }
     Titre("Export WAV (48 kHz, 16 bits)")
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         Text("Boucles", color = Couleurs.Texte2, fontSize = 14.sp)
