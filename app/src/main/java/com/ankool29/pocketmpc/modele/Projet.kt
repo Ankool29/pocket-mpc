@@ -463,6 +463,24 @@ class Projet(private val ctx: Context) {
         for ((_, p) in PARAMS) Moteur.regler(pad, p, defaut(p).toFloat())
     }
 
+    /** Place un son enregistré (stéréo entrelacé) dans le pad. */
+    suspend fun chargerEchantillon(pad: Int, donnees: FloatArray, freq: Int, nom: String) = withContext(Dispatchers.IO) {
+        val f = File(dossierSons, UUID.randomUUID().toString() + ".f32")
+        ecrireF32(f, donnees)
+        Moteur.charger(pad, donnees, freq.toFloat())
+        reinitialiser(pad)
+        for (c in 0 until 3) if (pads[pad].couches[c] != null) { Moteur.viderCouche(pad, c); pads[pad].couches[c] = null; pads[pad].nomsCouches[c] = "" }
+        pads[pad].nom = nom
+        pads[pad].source = "fichier:${f.name}:$freq"
+        version++
+    }
+
+    /** Prochain nom libre « Sample n ». */
+    fun nomSample(): String {
+        val pris = pads.mapNotNull { Regex("^Sample (\\d+)$").find(it.nom)?.groupValues?.get(1)?.toIntOrNull() }.toSet()
+        return "Sample ${(1..999).first { it !in pris }}"
+    }
+
     suspend fun chargerFichier(pad: Int, uri: Uri) = withContext(Dispatchers.IO) {
         val (donnees, freq) = Decodeur.decoder(ctx, uri)
         val f = File(dossierSons, UUID.randomUUID().toString() + ".f32")

@@ -51,7 +51,7 @@ Tout nouvel écran suit ces règles.
 | Song (339) | Page **Séq. / Song**, onglet Song | ✅ | Étapes (séquence × passages), réordonner, boucle sur une étape, étape en cours affichée. |
 | Live Control, MIDI Control, Key Ranges, Pad Color, Clip Matrix (333–505) | — | ✖ | Lié au matériel ou au live avancé. |
 | Effets (inserts et envois) | Page **FX** (onglets Inserts / Général) | ✅ | 4 inserts par track (filtre, EQ 3 bandes, compresseur, saturation, bitcrusher), ordre réglable ; réverbe et délai communs en envoi. |
-| Sampler (enregistrement) | Page **Sampler** | ⬜ | Enregistrer au micro (ou entrée USB) directement dans un pad. |
+| Sampler (enregistrement) | Page **Sampler** | ✅ | Depuis Pad Edit : entrée micro ou USB, vumètre, seuil avec pré-roulement ou départ immédiat, durée max, normaliser, couper le silence final, écouter puis garder dans le pad. |
 | Q-Links | Remplacés par la page **Mod** (E16) | ✖ | Les 16 encodeurs assignables les remplacent. |
 | DrumSynth (452) et instruments | Tracks **keygroup** | ⬜ | Moteurs de synthèse libres : Plaits, Open303, msfa (DX7). Voir la liste dans la mémoire du projet. |
 | Pages propres à l'app | Tempo, Édit (track) | ✅ / 🟡 | Tempo : BPM, tap, quantification, swing, longueur, métronome. Édit : nom et type de la track. |
@@ -66,13 +66,20 @@ Tout nouvel écran suit ces règles.
 5. ~~Mixer~~ (fait).
 6. ~~FX par track~~ et ~~Pad Edit priorité 2~~ (faits).
 7. ~~Mod (E16)~~ (fait).
-8. **Sampler** au micro.
+8. ~~Sampler~~ (fait).
 9. **Keygroups** : premier moteur de synthèse (Plaits), gammes et accords sur les pads.
 10. Kits **.xpm**.
 
 ## Bonus (si l'envie vient)
 
 - **XYFX** : pavé tactile qui pilote deux paramètres d'effet en direct.
+- **Fonctions E16 de la page Mod** (déjà faites en web dans `Ankool29/midi-controleur`, mode E16, à reprendre) :
+  - **Snapshot Morph** : un encodeur fait passer un groupe d'encodeurs d'un jeu de valeurs A à un jeu B.
+  - **Random** : valeurs aléatoires sur les encodeurs choisis, avec un temps de fondu.
+  - **Looper par encodeur** (Capture / Playback) : chaque encodeur boucle son mouvement, sans synchro, synchro libre ou synchro fixe sur le tempo, lissage Wrap ou Tail.
+  - **Swap** : un encodeur échange ses deux destinations.
+  - **Groupes** meneur / suiveurs, **Store** et **presets** (16 par scène), **scènes**.
+  - **LFO** comme source de modulation.
 
 Chaque étape : lire les pages du manuel, proposer une liste de priorités, valider avec l'utilisateur, construire,
 puis mettre à jour ce tableau.

@@ -27,6 +27,12 @@ import androidx.compose.ui.graphics.StrokeCap
 import kotlin.math.cos
 import kotlin.math.sin
 import androidx.compose.ui.text.style.TextOverflow
+import android.Manifest
+import android.content.pm.PackageManager
+import android.media.AudioDeviceInfo
+import androidx.core.content.ContextCompat
+import com.ankool29.pocketmpc.audio.Enregistreur
+import com.ankool29.pocketmpc.audio.Traitement
 import android.view.HapticFeedbackConstants
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -106,7 +112,7 @@ import kotlin.math.roundToInt
 /** Pages de l'application. */
 enum class Page(val titre: String) {
     PRINCIPALE(""), PADS("Pads"), TEMPO("Tempo"), PAD_EDIT("Pad Edit"), CHOP("Chop"),
-    PAD_MIX("Pad Mix"), MOD("Mod"), FX("FX"), EDIT("Édit"), BROWSER("Browser"), MUTE("Mute"), SEQUENCES("Séquences"), GRILLE("Grille"), MIXER("Mixer"),
+    PAD_MIX("Pad Mix"), MOD("Mod"), FX("FX"), EDIT("Édit"), BROWSER("Browser"), MUTE("Mute"), SEQUENCES("Séquences"), GRILLE("Grille"), MIXER("Mixer"), SAMPLER("Sampler"),
 }
 
 class EtatUi {
@@ -181,7 +187,7 @@ fun Application(projet: Projet) {
         }
     }
     BackHandler(enabled = etat.page != Page.PRINCIPALE) {
-        etat.page = if (etat.page == Page.CHOP || etat.page == Page.BROWSER) Page.PAD_EDIT else Page.PRINCIPALE
+        etat.page = if (etat.page == Page.CHOP || etat.page == Page.BROWSER || etat.page == Page.SAMPLER) Page.PAD_EDIT else Page.PRINCIPALE
     }
     val ctxLearn = LocalContext.current
     DisposableEffect(Unit) {
@@ -864,9 +870,9 @@ private fun GrillePads(projet: Projet, etat: EtatUi, modifier: Modifier, jouable
 
 @Composable
 private fun ColumnScope.PageSecondaire(projet: Projet, etat: EtatUi, bib: Bibliotheque) {
-    EnTete(projet, etat, etat.page.titre, if (etat.page == Page.CHOP || etat.page == Page.BROWSER) Page.PAD_EDIT else Page.PRINCIPALE)
+    EnTete(projet, etat, etat.page.titre, if (etat.page == Page.CHOP || etat.page == Page.BROWSER || etat.page == Page.SAMPLER) Page.PAD_EDIT else Page.PRINCIPALE)
     // Les pages qui travaillent sur un pad montrent le pad choisi en haut, avec un menu de tous les pads.
-    if (etat.page == Page.PAD_EDIT || etat.page == Page.CHOP || etat.page == Page.BROWSER) SelecteurPad(projet, etat)
+    if (etat.page == Page.PAD_EDIT || etat.page == Page.CHOP || etat.page == Page.BROWSER || etat.page == Page.SAMPLER) SelecteurPad(projet, etat)
     Box(Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(12.dp)).background(Couleurs.Panneau)) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             when (etat.page) {
@@ -877,6 +883,7 @@ private fun ColumnScope.PageSecondaire(projet: Projet, etat: EtatUi, bib: Biblio
                 Page.FX -> PageFx(projet, etat)
                 Page.EDIT -> PageEditTrack(projet)
                 Page.BROWSER -> PageBrowser(projet, etat, bib)
+                Page.SAMPLER -> PageSampler(projet, etat)
                 Page.MUTE -> PageMute(projet, etat)
                 Page.SEQUENCES -> PageSequences(projet, etat)
                 Page.MIXER -> PageMixer(projet, etat)
@@ -1363,6 +1370,132 @@ private fun CaseMute(
     }
 }
 
+// ---------- Sampler ----------
+
+@Composable
+private fun PageSampler(projet: Projet, etat: EtatUi) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val rec = remember { Enregistreur() }
+    var permis by remember { mutableStateOf(ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) }
+    val demande = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { permis = it }
+    val entrees = remember(permis) { if (permis) rec.entrees(ctx) else emptyList() }
+    var entree by remember { mutableStateOf<AudioDeviceInfo?>(null) }
+    var seuilDb by remember { mutableStateOf(-40f) }
+    var avecSeuil by remember { mutableStateOf(true) }
+    var maxS by remember { mutableIntStateOf(30) }
+    var normaliser by remember { mutableStateOf(true) }
+    var couper by remember { mutableStateOf(true) }
+    var occupe by remember { mutableStateOf(false) }
+    LaunchedEffect(permis, entree) { if (permis) rec.ecouter(entree) }
+    DisposableEffect(Unit) { onDispose { rec.arreterEcoute(); Moteur.arreterEcoute() } }
+    val pad = projet.padChoisi(etat)
+    val seuilLin = Math.pow(10.0, seuilDb / 20.0).toFloat()
+
+    if (!permis) {
+        Aide("Le Sampler a besoin du micro pour enregistrer (micro du téléphone ou interface audio USB).")
+        Bouton("Autoriser le micro", Modifier.fillMaxWidth(), couleur = Couleurs.RougeSombre) { demande.launch(Manifest.permission.RECORD_AUDIO) }
+        return
+    }
+    rec.erreur?.let { Aide("Erreur : $it") }
+    Titre("Entrée")
+    Ligne {
+        Choix("Par défaut", entree == null, taille = 13) { entree = null }
+        for (d in entrees) Choix(rec.nomEntree(d), entree?.id == d.id, taille = 13) { entree = d }
+    }
+    // Vumètre d'entrée avec le seuil
+    val db = if (rec.niveau < 1e-5f) -80f else (20 * log10(rec.niveau)).coerceAtLeast(-80f)
+    Canvas(Modifier.fillMaxWidth().height(40.dp).clip(RoundedCornerShape(8.dp)).background(Color.Black)) {
+        val w = size.width
+        fun x(d: Float) = ((d + 60f) / 60f).coerceIn(0f, 1f) * w
+        val segs = 30
+        for (k in 0 until segs) {
+            val d = -60f + 60f * k / segs
+            val allume = db >= d
+            val c = when { d > -6f -> Couleurs.Rouge; d > -18f -> Couleurs.Jaune; else -> Couleurs.Vert }
+            drawRect(if (allume) c else c.copy(alpha = 0.15f), Offset(x(d) + 1f, 6f), Size(w / segs - 2f, size.height - 12f))
+        }
+        if (avecSeuil) drawLine(Color.White, Offset(x(seuilDb), 0f), Offset(x(seuilDb), size.height), 4f)
+    }
+    Text("Entrée : ${if (db <= -79f) "-∞" else "%.0f".format(db)} dB", color = Couleurs.Texte2, fontSize = 13.sp)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Choix("Seuil", avecSeuil, Modifier.weight(1f), taille = 13) { avecSeuil = true }
+        Choix("Tout de suite", !avecSeuil, Modifier.weight(1f), taille = 13) { avecSeuil = false }
+    }
+    if (avecSeuil) Reglage("Seuil", seuilDb, -60f..0f, "%.0f dB".format(seuilDb), -40f) { seuilDb = it }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("DURÉE MAX", color = Couleurs.Texte2, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        for (s in listOf(5, 10, 30, 60, 120)) Choix("$s s", maxS == s, Modifier.weight(1f), taille = 12) { maxS = s }
+    }
+
+    // État et commande principale
+    val (texte, couleur) = when (rec.etat) {
+        Enregistreur.ARME -> "EN ATTENTE DU SEUIL…" to Couleurs.Jaune
+        Enregistreur.ENREGISTRE -> "● ENREGISTREMENT  %.1f s".format(rec.secondes) to Couleurs.Rouge
+        Enregistreur.FINI -> "Enregistré : %.1f s".format(rec.secondes) to Couleurs.Vert
+        else -> "Prêt · destination ${Projet.nomPad(pad)}" to Couleurs.Texte2
+    }
+    Text(texte, color = couleur, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+    when (rec.etat) {
+        Enregistreur.ARRETE -> Bouton("● ARMER", Modifier.fillMaxWidth().height(64.dp), couleur = Couleurs.Rouge) { rec.armer(if (avecSeuil) seuilLin else 0f, maxS) }
+        Enregistreur.ARME, Enregistreur.ENREGISTRE -> Bouton("■ STOP", Modifier.fillMaxWidth().height(64.dp), couleur = Couleurs.RougeSombre) { rec.stop() }
+        else -> {
+            val brut = rec.resultat
+            if (brut != null) {
+                val d = remember(brut, normaliser, couper) {
+                    var x = brut
+                    if (couper) x = Traitement.couperFin(x, if (avecSeuil) seuilLin * 0.5f else 0.003f)
+                    if (normaliser) x = Traitement.normaliser(x)
+                    x
+                }
+                ApercuDonnees(d)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Choix("Normaliser", normaliser, Modifier.weight(1f), taille = 13) { normaliser = !normaliser }
+                    Choix("Couper le silence final", couper, Modifier.weight(1.4f), taille = 13) { couper = !couper }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Bouton("▶ Écouter", Modifier.weight(1f)) { Moteur.ecouter(d, Enregistreur.FREQ.toFloat()) }
+                    Bouton("Recommencer", Modifier.weight(1f)) { Moteur.arreterEcoute(); rec.recommencer() }
+                }
+                Bouton(if (occupe) "…" else "GARDER → ${Projet.nomPad(pad)}", Modifier.fillMaxWidth().height(60.dp), couleur = Couleurs.Rouge, active = !occupe) {
+                    occupe = true
+                    scope.launch {
+                        val nom = projet.nomSample()
+                        projet.chargerEchantillon(pad, d, Enregistreur.FREQ, nom)
+                        Toast.makeText(ctx, "$nom dans ${Projet.nomPad(pad)}", Toast.LENGTH_SHORT).show()
+                        occupe = false
+                        Moteur.arreterEcoute()
+                        rec.recommencer()
+                        etat.page = Page.PAD_EDIT
+                    }
+                }
+            }
+        }
+    }
+    Aide("Arme, puis joue : l'enregistrement part quand le son dépasse le seuil (avec un petit pré-roulement), ou tout de suite. Il s'arrête sur STOP ou à la durée max. Ensuite, écoute, garde dans le pad choisi en haut, puis découpe dans Pad Edit (début/fin, Chop). Branche une interface USB-C pour enregistrer une MPC, un synthé ou ton rack.")
+}
+
+/** Forme d'onde d'un son pas encore chargé. */
+@Composable
+private fun ApercuDonnees(d: FloatArray) {
+    val pics = remember(d) {
+        val n = 300
+        val images = d.size / 2
+        FloatArray(n) { k ->
+            val a = (k.toLong() * images / n).toInt()
+            val b = maxOf(a + 1, ((k + 1).toLong() * images / n).toInt())
+            var m = 0f
+            for (i in a until minOf(b, images)) m = maxOf(m, abs(d[2 * i]), abs(d[2 * i + 1]))
+            m
+        }
+    }
+    Canvas(Modifier.fillMaxWidth().height(90.dp).clip(RoundedCornerShape(8.dp)).background(Color.Black)) {
+        val w = size.width / pics.size
+        val mid = size.height / 2
+        pics.forEachIndexed { k, p -> drawLine(Couleurs.Jaune, Offset(k * w, mid - p * mid), Offset(k * w, mid + p * mid), maxOf(1f, w * 0.8f)) }
+    }
+}
+
 // ---------- Browser ----------
 
 class EtatBrowser {
@@ -1708,12 +1841,13 @@ private fun PagePadEdit(projet: Projet, etat: EtatUi) {
     }
 
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Bouton(if (vide) "Charger un son" else "Remplacer", Modifier.weight(1.4f), couleur = Couleurs.RougeSombre) { etat.browser.couche = -1; etat.page = Page.BROWSER }
-        Bouton("Chop", Modifier.weight(0.8f), active = !vide) { etat.page = Page.CHOP }
-        Bouton("Vider", Modifier.weight(0.8f), active = !vide) { projet.vider(pad) }
+        Bouton(if (vide) "Charger" else "Remplacer", Modifier.weight(1.2f), couleur = Couleurs.RougeSombre, taille = 14) { etat.browser.couche = -1; etat.page = Page.BROWSER }
+        Bouton("● Sampler", Modifier.weight(1.1f), couleur = Couleurs.RougeSombre, taille = 14) { etat.page = Page.SAMPLER }
+        Bouton("Chop", Modifier.weight(0.8f), active = !vide, taille = 14) { etat.page = Page.CHOP }
+        Bouton("Vider", Modifier.weight(0.8f), active = !vide, taille = 14) { projet.vider(pad) }
     }
     if (vide) {
-        Aide("Ce pad est vide. « Charger un son » ouvre le Browser : parcours tes dossiers, écoute, puis charge.")
+        Aide("Ce pad est vide. « Charger » ouvre le Browser pour prendre un son du téléphone, « ● Sampler » enregistre au micro ou depuis une entrée USB.")
         return
     }
     FormeOndeZoom(pad, v, vue, p[Moteur.DEBUT], p[Moteur.FIN]) { quel, x ->
