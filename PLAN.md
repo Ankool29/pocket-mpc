@@ -40,7 +40,7 @@ Tout nouvel écran suit ces règles.
 | Arrange (157) | Remplacé par **Song** | 🟡 | Song simple (séquences × répétitions) : fonctionne, écran à remettre. |
 | List Edit (189) | — | ✖ | Remplacé par l'éditeur en grille. |
 | Track Edit Mode (195) | Page **Pad Edit** | 🟡 | Fait : son, début/fin avec zoom, accord fin, inversé, One-shot/Note-on/Toggle, mono/poly, groupes mute, enveloppe. À faire : boucle, couches (vélocité, cycle, aléatoire), lecture simultanée. |
-| Grid View (édition des notes) | Page **Grille** (depuis la ligne de temps) | ⬜ | Coups de la track en grille : ajouter, effacer, déplacer, vélocité. |
+| Grid View (édition des notes) | Page **Grille** (depuis la ligne de temps) | ✅ | Crayon et sélection, déplacer (aimanté sur TC), zoom, piste de vélocité, quantifier, annuler. Pas encore : durée des notes au doigt, copier-coller. |
 | Mod Matrix (254), LFO (259) | Page **Mod** | ⬜ | LFO (forme, vitesse, synchro) vers hauteur, filtre, volume, pan ; vélocité vers filtre et hauteur ; enveloppe de filtre. |
 | Track Mute (267) | Page **Mute** (bouton MUTE de la page principale) | ✅ | Grille des tracks, mode Mute ou Solo, « À la mesure », tout rétablir. |
 | Pad Mute (271) | Page **Mute**, onglet Pads | ✅ | Même chose pour les pads de la track. |
@@ -62,7 +62,7 @@ Tout nouvel écran suit ces règles.
 1. ~~Browser~~ (fait).
 2. ~~Mute~~ (fait).
 3. ~~Séquences et Song~~ (fait).
-4. **Grille** : éditeur de coups.
+4. ~~Grille~~ (fait).
 5. **Mixer** des tracks.
 6. **FX par track** (inserts), puis **Pad Edit** priorité 2 (boucle, couches, lecture simultanée).
 7. **Mod** : LFO, vélocité, enveloppe de filtre.
