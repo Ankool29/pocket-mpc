@@ -34,19 +34,22 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 
-/** Couleurs inspirées de la MPC One+ : noir, pads gris rétroéclairés, accents rouges. */
+/** Couleurs de l'écran de la MPC (OS 3) : anthracite, en-têtes cramoisis, valeurs turquoise, accents rouges. */
 object Couleurs {
-    val Fond = Color(0xFF0A0A0C)
-    val Panneau = Color(0xFF17171B)
-    val Bord = Color(0xFF2C2C33)
-    val Pad = Color(0xFF34343B)
-    val PadVide = Color(0xFF1E1E23)
-    val Rouge = Color(0xFFE5303A)
-    val RougeSombre = Color(0xFF6B1A20)
+    val Fond = Color(0xFF1A1A1D)
+    val Panneau = Color(0xFF262629)
+    val Bord = Color(0xFF34343A)
+    val Pad = Color(0xFF3A3A40)
+    val PadVide = Color(0xFF2A2A2F)
+    val Rouge = Color(0xFFE0243F)
+    val RougeSombre = Color(0xFF7E1430)
+    val Entete = Color(0xFFA3153A) // barre d'en-tête cramoisie
     val Vert = Color(0xFF2FBF71)
-    val Texte = Color(0xFFF4F4F6)
-    val Texte2 = Color(0xFFBDBDC7) // secondaire, mais lisible
-    val Onde = Color(0xFF8FD3FF)
+    val Cyan = Color(0xFF3FD4CC) // valeurs
+    val Jaune = Color(0xFFE6D84A) // forme d'onde du Main Mode
+    val Texte = Color(0xFFF2F2F4)
+    val Texte2 = Color(0xFFABABB4) // étiquettes, lisibles sur l'anthracite
+    val Onde = Color(0xFF3FD4CC)
 }
 
 private val Forme = RoundedCornerShape(10.dp)
@@ -124,16 +127,32 @@ fun Reglage(
     ) {
         Box(Modifier.fillMaxHeight().fillMaxWidth(frac).background(Couleurs.RougeSombre))
         Row(Modifier.fillMaxSize().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(titre, color = Couleurs.Texte, fontSize = 15.sp)
+            Text(titre.uppercase(), color = Couleurs.Texte2, fontSize = 13.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.weight(1f))
-            Text(texte, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            Text(texte, color = Couleurs.Cyan, fontSize = 18.sp, fontWeight = FontWeight.Bold)
         }
     }
 }
 
 /** Petit titre de section. */
 @Composable
-fun Titre(t: String) = Text(t.uppercase(), color = Couleurs.Rouge, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+fun Titre(t: String) = Text(t.uppercase(), color = Couleurs.Texte2, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+
+/** Onglets en bas de l'écran, comme sur la MPC : l'onglet actif est souligné de rouge. */
+@Composable
+fun Onglets(noms: List<String>, choisi: Int, onClick: (Int) -> Unit) {
+    Row(Modifier.fillMaxWidth().clip(Forme).background(Color.Black)) {
+        noms.forEachIndexed { i, nom ->
+            Box(
+                Modifier.weight(1f).height(50.dp).clickable { onClick(i) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(nom.uppercase(), color = if (i == choisi) Couleurs.Texte else Couleurs.Texte2, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                if (i == choisi) Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth(0.8f).height(3.dp).background(Couleurs.Rouge))
+            }
+        }
+    }
+}
 
 /** Texte d'aide. */
 @Composable

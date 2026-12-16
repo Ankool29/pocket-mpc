@@ -100,6 +100,8 @@ class EtatUi {
     var latence by mutableFloatStateOf(-1f)
     var posAbs by mutableLongStateOf(0L)
     val vu = mutableStateListOf(*Array(Projet.NB_TRACKS) { 0f }) // niveaux affichés des vumètres
+    var ongletPadEdit by mutableIntStateOf(0)
+    var ongletPadMix by mutableIntStateOf(0)
 }
 
 private const val LETTRES = "ABCD"
@@ -167,7 +169,7 @@ private fun ColumnScope.PagePrincipale(projet: Projet, etat: EtatUi) {
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Column(Modifier.weight(1f).clickable { dialogueSeq = true }) {
-            Titre("Séquence ${seqAffichee + 1}")
+            Text("SÉQUENCE ${seqAffichee + 1}", color = Couleurs.Rouge, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             Text(projet.nomSequence(seqAffichee), color = Couleurs.Texte, fontSize = 21.sp, fontWeight = FontWeight.Bold, maxLines = 1)
         }
         MenuValeur("${s.mesures} MES.", listOf(1, 2, 4, 8, 16).map { "$it mesure${if (it > 1) "s" else ""}" to it }, actif = false) { m ->
@@ -314,7 +316,7 @@ private fun ApercuPad(projet: Projet, etat: EtatUi) {
     var debut by remember(pad, v) { mutableFloatStateOf(Moteur.lire(pad, Moteur.DEBUT)) }
     var fin by remember(pad, v) { mutableFloatStateOf(Moteur.lire(pad, Moteur.FIN)) }
     Box(Modifier.pointerInput(pad) { detectTapGestures(onDoubleTap = { etat.page = Page.PAD_EDIT }) }) {
-        FormeOndeZoom(pad, v, 0f to 1f, debut, fin, hauteur = 90) { quel, x ->
+        FormeOndeZoom(pad, v, 0f to 1f, debut, fin, hauteur = 90, couleur = Couleurs.Jaune) { quel, x ->
             if (quel == 0) {
                 debut = minOf(x, fin - 0.0005f)
                 Moteur.regler(pad, Moteur.DEBUT, debut)
@@ -630,12 +632,20 @@ private fun Transport(projet: Projet, etat: EtatUi) {
 @Composable
 private fun EnTete(projet: Projet, etat: EtatUi, titre: String, retour: Page = Page.PRINCIPALE) {
     val track = projet.tracks[projet.trackActive]
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Bouton("←", Modifier.width(56.dp)) { etat.page = retour }
-        Text(titre.uppercase(), color = Couleurs.Texte, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.weight(1f))
-        IconeTrack(track.type, Modifier.size(30.dp))
-        Text(track.nom, color = Couleurs.Texte2, fontSize = 15.sp, maxLines = 1)
+    // Barre d'en-tête cramoisie, comme les pages d'édition de la MPC
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Couleurs.Entete).padding(6.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Box(Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)).background(Color.Black.copy(alpha = 0.25f)).clickable { etat.page = retour }, contentAlignment = Alignment.Center) {
+            Text("←", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        }
+        Column(Modifier.weight(1f)) {
+            Text("TRACK ${projet.trackActive + 1}", color = Color.White.copy(alpha = 0.7f), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            Text(track.nom, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        }
+        Text(titre.uppercase(), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        IconeTrack(track.type, Modifier.size(34.dp))
     }
 }
 
@@ -807,6 +817,11 @@ private fun ColumnScope.PageSecondaire(projet: Projet, etat: EtatUi) {
             }
         }
     }
+    when (etat.page) {
+        Page.PAD_EDIT -> if (projet.pads[projet.padChoisi(etat)].source != null) Onglets(listOf("Son", "Lecture", "Enveloppe"), etat.ongletPadEdit) { etat.ongletPadEdit = it }
+        Page.PAD_MIX -> Onglets(listOf("Mixage", "Envois", "Filtre"), etat.ongletPadMix) { etat.ongletPadMix = it }
+        else -> {}
+    }
 }
 
 // ---------- Tempo ----------
@@ -819,7 +834,7 @@ private fun PageTempo(projet: Projet) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Bouton("−", Modifier.width(64.dp).height(64.dp)) { projet.modifierSequence { bpm = (bpm - 1).coerceAtLeast(40f) } }
         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("${s.bpm.roundToInt()}", color = Couleurs.Texte, fontSize = 52.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+            Text("${s.bpm.roundToInt()}", color = Couleurs.Cyan, fontSize = 52.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
             Text("BPM · ${projet.nomSequence(projet.seqCourante)}", color = Couleurs.Texte2, fontSize = 14.sp)
         }
         Bouton("+", Modifier.width(64.dp).height(64.dp)) { projet.modifierSequence { bpm = (bpm + 1).coerceAtMost(240f) } }
@@ -888,7 +903,7 @@ private fun SelecteurPad(projet: Projet, etat: EtatUi) {
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(Projet.nomPad(pad), color = Couleurs.Rouge, fontSize = 22.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+            Text(Projet.nomPad(pad), color = Couleurs.Cyan, fontSize = 22.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
             Text(projet.pads[pad].nom.ifBlank { "Pad vide" }, color = Couleurs.Texte, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f))
             Text("▾", color = Couleurs.Texte, fontSize = 22.sp)
         }
@@ -923,7 +938,7 @@ private val NOMS_MODES = listOf("One-shot", "Note-on", "Toggle")
 
 /** Forme d'onde zoomable : glisser déplace le marqueur S (vert) ou E (rouge) le plus proche. */
 @Composable
-private fun FormeOndeZoom(pad: Int, version: Int, vue: Pair<Float, Float>, debut: Float, fin: Float, hauteur: Int = 170, deplacer: (Int, Float) -> Unit) {
+private fun FormeOndeZoom(pad: Int, version: Int, vue: Pair<Float, Float>, debut: Float, fin: Float, hauteur: Int = 170, couleur: Color = Couleurs.Onde, deplacer: (Int, Float) -> Unit) {
     val pics = remember(pad, version, vue) { Moteur.apercuPlage(pad, 300, vue.first, vue.second) }
     val deb by rememberUpdatedState(debut)
     val fn by rememberUpdatedState(fin)
@@ -958,7 +973,7 @@ private fun FormeOndeZoom(pad: Int, version: Int, vue: Pair<Float, Float>, debut
         val largeur = w / n
         for (i in 0 until n) {
             val xi = i * largeur + largeur / 2
-            drawLine(Couleurs.Onde, Offset(xi, milieu - pics[2 * i + 1] * milieu * 0.9f), Offset(xi, milieu - pics[2 * i] * milieu * 0.9f + 1f), maxOf(1f, largeur * 0.8f))
+            drawLine(couleur, Offset(xi, milieu - pics[2 * i + 1] * milieu * 0.9f), Offset(xi, milieu - pics[2 * i] * milieu * 0.9f + 1f), maxOf(1f, largeur * 0.8f))
         }
         val xs = x(debut)
         val xe = x(fin)
@@ -1017,7 +1032,7 @@ private fun PagePadEdit(projet: Projet, etat: EtatUi) {
         p[i] = x
         Moteur.regler(pad, i, x)
     }
-    var onglet by remember { mutableIntStateOf(0) }
+    val onglet = etat.ongletPadEdit
     var vue by remember(pad, v) { mutableStateOf(0f to 1f) }
     val duree = Moteur.duree(pad)
     val vide = projet.pads[pad].source == null
@@ -1045,9 +1060,6 @@ private fun PagePadEdit(projet: Projet, etat: EtatUi) {
         Choix("Zoom S", false, Modifier.weight(1f), couleur = Couleurs.Vert, taille = 14) { vue = fenetre(p[Moteur.DEBUT]) }
         Choix("Zoom E", false, Modifier.weight(1f), taille = 14) { vue = fenetre(p[Moteur.FIN]) }
         Bouton("▶", Modifier.width(56.dp), couleur = Couleurs.RougeSombre) { Moteur.jouer(pad, 1f) }
-    }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf("SON", "LECTURE", "ENVELOPPE").forEachIndexed { i, t -> Choix(t, onglet == i, Modifier.weight(1f), taille = 13) { onglet = i } }
     }
     when (onglet) {
         0 -> {
@@ -1235,7 +1247,7 @@ private fun PagePadMix(projet: Projet, etat: EtatUi) {
     val t = projet.trackActive
     val base = t * Projet.PADS_PAR_TRACK
     val v = projet.version
-    var onglet by remember { mutableIntStateOf(0) }
+    val onglet = etat.ongletPadMix
     var avecSon by remember { mutableStateOf(true) }
     // Réglages des 64 pads de la track, relus quand la track ou les sons changent
     val p = remember(t, v) { List(Projet.PADS_PAR_TRACK) { i -> mutableStateListOf(*Array(Moteur.NB_PARAMS) { Moteur.lire(base + i, it) }) } }
@@ -1254,9 +1266,6 @@ private fun PagePadMix(projet: Projet, etat: EtatUi) {
         }
     }
 
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf("MIXAGE", "ENVOIS", "FILTRE").forEachIndexed { i, nom -> Choix(nom, onglet == i, Modifier.weight(1f), taille = 13) { onglet = i } }
-    }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         for (b in 0 until 4) Choix(LETTRES[b].toString(), etat.banque == b, Modifier.weight(1f)) { etat.banque = b }
         Choix("Avec son", avecSon, taille = 13) { avecSon = !avecSon }
@@ -1280,7 +1289,7 @@ private fun PagePadMix(projet: Projet, etat: EtatUi) {
                     Modifier.fillMaxWidth().clickable { etat.padLocal = i; Moteur.jouer(base + i, 1f) },
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Text(Projet.nomPad(base + i), color = Couleurs.Rouge, fontSize = 15.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                    Text(Projet.nomPad(base + i), color = Couleurs.Cyan, fontSize = 15.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
                     Text(projet.pads[base + i].nom.ifBlank { "—" }, color = Couleurs.Texte, fontSize = 12.sp, maxLines = 1)
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {

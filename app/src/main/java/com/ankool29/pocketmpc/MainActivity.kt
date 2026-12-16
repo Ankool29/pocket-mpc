@@ -25,7 +25,7 @@ class MainActivity : ComponentActivity() {
         projet = Projet(applicationContext)
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = Color(0xFFFF7A1A), secondary = Color(0xFF4FC3F7))) {
-                Surface(Modifier.fillMaxSize(), color = Color(0xFF111214)) { Application(projet) }
+                Surface(Modifier.fillMaxSize(), color = Color(0xFF1A1A1D)) { Application(projet) }
             }
         }
         lifecycleScope.launch { projet.ouvrir() }
