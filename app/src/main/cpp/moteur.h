@@ -57,7 +57,7 @@ struct Song {
 enum Param { DEBUT = 0, FIN, VOLUME, PAN, ACCORD, MODE, FILTRE, RESO, ENV_REV, ENV_DEL,
              INVERSE, GROUPE, POLY, ATT, DEC, SUS, REL, FIN_ACCORD, MUTE, SOLO, NB_PARAMS };
 enum ParamFx { REV_TAILLE = 0, REV_AMORTI, DEL_TICKS, DEL_RETOUR, VOLUME_GENERAL, NB_FX };
-enum TypeEvt { JOUER = 0, RELACHER, COUPER_PAD, TOUT_COUPER, DEMARRER, ARRETER, REPEAT_DEBUT, REPEAT_FIN };
+enum TypeEvt { JOUER = 0, RELACHER, COUPER_PAD, TOUT_COUPER, DEMARRER, ARRETER, REPEAT_DEBUT, REPEAT_FIN, ECOUTER };
 
 struct Evenement {
     int type;
@@ -167,6 +167,7 @@ public:
     void relacher(int pad);
     void toutCouper();
     void definir(int pad, std::shared_ptr<Echantillon> e);  // nullptr = vider
+    void ecouter(std::shared_ptr<Echantillon> e);           // pré-écoute du Browser (nullptr = arrêter)
     void copier(int src, int dst, float debut, float fin);  // partage le son (chop)
     void regler(int pad, int param, float valeur);
     float lire(int pad, int param) const;
@@ -238,6 +239,8 @@ private:
     std::shared_ptr<Song> proprioSong;
     std::atomic<const Song*> song{nullptr};
     std::shared_ptr<Echantillon> clicFort, clicFaible;
+    std::shared_ptr<Echantillon> proprioEcoute;
+    std::atomic<const Echantillon*> actifEcoute{nullptr};
     std::vector<Retraite> retraites;
     std::mutex verrou;
     FileSPSC<Evenement, 1024> file;

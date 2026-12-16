@@ -92,6 +92,16 @@ void Moteur::repeatFin(int voie) {
     if (voie >= 0 && voie < NB_REPEATS) pousser({REPEAT_FIN, -1, 0.f, -1.f, -1.f, 0.f, voie});
 }
 
+// Pré-écoute : une voix à part (pad -2), hors des tracks.
+void Moteur::ecouter(std::shared_ptr<Echantillon> e) {
+    std::lock_guard<std::mutex> l(verrou);
+    auto ancien = std::move(proprioEcoute);
+    proprioEcoute = std::move(e);
+    actifEcoute.store(proprioEcoute.get(), std::memory_order_release);
+    file.pousser({ECOUTER, -1, 0.f, -1.f, -1.f});
+    if (ancien) retirer(std::move(ancien));
+}
+
 void Moteur::definir(int pad, std::shared_ptr<Echantillon> e) {
     if (!valide(pad)) return;
     std::lock_guard<std::mutex> l(verrou);
@@ -396,6 +406,11 @@ void Moteur::traiterEvenements(float fs) {
                 break;
             case REPEAT_FIN:
                 repeats[e.voie].actif = false;
+                break;
+            case ECOUTER:
+                for (auto& v : voix)
+                    if (v.active && v.pad == -2) v.active = false;
+                if (const Echantillon* ech = actifEcoute.load(std::memory_order_acquire)) lancerVoix(ech, -2, 0.8f, 0.f, 0.f, 0.f, 1.f, fs);
                 break;
         }
     }

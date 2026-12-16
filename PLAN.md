@@ -32,7 +32,7 @@ Tout nouvel écran suit ces règles.
 |---|---|---|---|
 | Main Mode (111) | Page principale | ✅ | Compteur, TC, métronome, séquence (longueur, édition), track (pad, forme d'onde, vélocité, longueur, ligne de temps), fader + vumètre, Mute/Solo/Rec, transport. Pas d'automation ni de monitoring MIDI. |
 | Mixer Strips (136) | Fader + vumètre de la page principale | ✅ | Tranche de la track active seulement. |
-| Browser (139) | Page **Browser** (depuis Pad Edit → Charger) | ⬜ | Parcourir un dossier du téléphone, pré-écoute d'une touche, assigner au pad choisi, dossiers favoris. |
+| Browser (139) | Page **Browser** (depuis Pad Edit → Charger) | ✅ | Parcourir un dossier du téléphone, pré-écoute d'une touche, assigner au pad choisi, dossiers favoris. |
 | Track Mixer (143) | Page **Mixer** (appui long sur le fader) | ⬜ | Une tranche par track : volume, pan, M/S, envois. |
 | Pad Mixer (148) | Page **Pad Mix** | ✅ | Tranches par pad : fader + vumètre, pan, M/S, envois, filtre. |
 | Sounds (152) | — | ✖ | Presets de plugins. |
@@ -59,7 +59,7 @@ Tout nouvel écran suit ces règles.
 
 ## Ordre de réalisation
 
-1. **Browser** avec pré-écoute et assignation au pad.
+1. ~~Browser~~ (fait).
 2. **Mute** : Track Mute et Pad Mute en grille.
 3. **Séquences** (Next Sequence) et retour de l'écran **Song**.
 4. **XYFX**.

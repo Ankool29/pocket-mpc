@@ -12,7 +12,7 @@ import java.nio.ByteOrder
 object Decodeur {
     private const val MAX_SECONDES = 120
 
-    fun decoder(ctx: Context, uri: Uri): Pair<FloatArray, Int> {
+    fun decoder(ctx: Context, uri: Uri, maxSecondes: Int = MAX_SECONDES): Pair<FloatArray, Int> {
         val ex = MediaExtractor()
         try {
             ex.setDataSource(ctx, uri, null)
@@ -77,7 +77,7 @@ object Decodeur {
                             sortie[n++] = d
                         }
                         codec.releaseOutputBuffer(o, false)
-                        if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0 || n / 2 > MAX_SECONDES * freq) fini = true
+                        if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0 || n / 2 > maxSecondes * freq) fini = true
                     }
                 }
             } finally {

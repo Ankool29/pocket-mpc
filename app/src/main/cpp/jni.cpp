@@ -152,6 +152,16 @@ JNIEXPORT void JNICALL FN(charger)(JNIEnv* env, jobject, jint pad, jfloatArray d
     e->frequence = freq;
     gMoteur.definir(pad, e);
 }
+JNIEXPORT void JNICALL FN(ecouter)(JNIEnv* env, jobject, jfloatArray donnees, jfloat freq) {
+    auto e = std::make_shared<Echantillon>();
+    jsize n = env->GetArrayLength(donnees);
+    e->donnees.resize(n);
+    env->GetFloatArrayRegion(donnees, 0, n, e->donnees.data());
+    e->images = n / 2;
+    e->frequence = freq;
+    gMoteur.ecouter(e);
+}
+JNIEXPORT void JNICALL FN(arreterEcoute)(JNIEnv*, jobject) { gMoteur.ecouter(nullptr); }
 JNIEXPORT void JNICALL FN(chargerSonKit)(JNIEnv*, jobject, jint pad, jint indice) { gMoteur.definir(pad, sonKit(indice)); }
 JNIEXPORT void JNICALL FN(copier)(JNIEnv*, jobject, jint src, jint dst, jfloat debut, jfloat fin) {
     gMoteur.copier(src, dst, debut, fin);

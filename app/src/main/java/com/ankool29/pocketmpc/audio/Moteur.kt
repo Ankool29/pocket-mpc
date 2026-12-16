@@ -49,6 +49,9 @@ object Moteur {
     /** [donnees] : stéréo entrelacée G D G D... */
     external fun charger(pad: Int, donnees: FloatArray, frequence: Float)
     external fun chargerSonKit(pad: Int, indice: Int)
+    /** Pré-écoute d'un son du Browser, hors des tracks. */
+    external fun ecouter(donnees: FloatArray, frequence: Float)
+    external fun arreterEcoute()
     external fun copier(src: Int, dst: Int, debut: Float, fin: Float)
     external fun vider(pad: Int)
 

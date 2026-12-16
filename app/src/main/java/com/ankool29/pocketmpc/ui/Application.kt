@@ -1,5 +1,16 @@
 package com.ankool29.pocketmpc.ui
 
+import android.content.Context
+import android.net.Uri
+import androidx.compose.runtime.DisposableEffect
+import com.ankool29.pocketmpc.audio.Decodeur
+import com.ankool29.pocketmpc.modele.Bibliotheque
+import com.ankool29.pocketmpc.modele.EntreeFichier
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
 import android.view.HapticFeedbackConstants
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -79,7 +90,7 @@ import kotlin.math.roundToInt
 /** Pages de l'application. */
 enum class Page(val titre: String) {
     PRINCIPALE(""), PADS("Pads"), TEMPO("Tempo"), PAD_EDIT("Pad Edit"), CHOP("Chop"),
-    PAD_MIX("Pad Mix"), MOD("Mod"), FX("FX"), EDIT("Édit"),
+    PAD_MIX("Pad Mix"), MOD("Mod"), FX("FX"), EDIT("Édit"), BROWSER("Browser"),
 }
 
 class EtatUi {
@@ -100,6 +111,7 @@ class EtatUi {
     var latence by mutableFloatStateOf(-1f)
     var posAbs by mutableLongStateOf(0L)
     val vu = mutableStateListOf(*Array(Projet.NB_TRACKS) { 0f }) // niveaux affichés des vumètres
+    val browser = EtatBrowser()
     var ongletPadEdit by mutableIntStateOf(0)
     var ongletPadMix by mutableIntStateOf(0)
 }
@@ -113,6 +125,8 @@ private fun Projet.padChoisi(e: EtatUi) = trackActive * Projet.PADS_PAR_TRACK + 
 @Composable
 fun Application(projet: Projet) {
     val etat = remember { EtatUi() }
+    val ctxApp = LocalContext.current.applicationContext
+    val bibliotheque = remember { Bibliotheque(ctxApp) }
     // Suit la tête de lecture, les vumètres et les frappes enregistrées.
     LaunchedEffect(Unit) {
         var n = 0
@@ -134,7 +148,7 @@ fun Application(projet: Projet) {
         }
     }
     BackHandler(enabled = etat.page != Page.PRINCIPALE) {
-        etat.page = if (etat.page == Page.CHOP) Page.PAD_EDIT else Page.PRINCIPALE
+        etat.page = if (etat.page == Page.CHOP || etat.page == Page.BROWSER) Page.PAD_EDIT else Page.PRINCIPALE
     }
     Column(
         Modifier.fillMaxSize().background(Couleurs.Fond).systemBarsPadding().padding(horizontal = 10.dp, vertical = 6.dp),
@@ -143,7 +157,7 @@ fun Application(projet: Projet) {
         when (etat.page) {
             Page.PRINCIPALE -> PagePrincipale(projet, etat)
             Page.PADS -> PagePads(projet, etat)
-            else -> PageSecondaire(projet, etat)
+            else -> PageSecondaire(projet, etat, bibliotheque)
         }
     }
 }
@@ -800,10 +814,10 @@ private fun GrillePads(projet: Projet, etat: EtatUi, modifier: Modifier, jouable
 // ---------- Pages secondaires ----------
 
 @Composable
-private fun ColumnScope.PageSecondaire(projet: Projet, etat: EtatUi) {
-    EnTete(projet, etat, etat.page.titre, if (etat.page == Page.CHOP) Page.PAD_EDIT else Page.PRINCIPALE)
+private fun ColumnScope.PageSecondaire(projet: Projet, etat: EtatUi, bib: Bibliotheque) {
+    EnTete(projet, etat, etat.page.titre, if (etat.page == Page.CHOP || etat.page == Page.BROWSER) Page.PAD_EDIT else Page.PRINCIPALE)
     // Les pages qui travaillent sur un pad montrent le pad choisi en haut, avec un menu de tous les pads.
-    if (etat.page == Page.PAD_EDIT || etat.page == Page.CHOP) SelecteurPad(projet, etat)
+    if (etat.page == Page.PAD_EDIT || etat.page == Page.CHOP || etat.page == Page.BROWSER) SelecteurPad(projet, etat)
     Box(Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(12.dp)).background(Couleurs.Panneau)) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             when (etat.page) {
@@ -813,6 +827,7 @@ private fun ColumnScope.PageSecondaire(projet: Projet, etat: EtatUi) {
                 Page.PAD_MIX -> PagePadMix(projet, etat)
                 Page.FX -> PageFx(projet)
                 Page.EDIT -> PageEditTrack(projet)
+                Page.BROWSER -> PageBrowser(projet, etat, bib)
                 else -> Aide("Les modulations arriveront ici.")
             }
         }
@@ -820,7 +835,149 @@ private fun ColumnScope.PageSecondaire(projet: Projet, etat: EtatUi) {
     when (etat.page) {
         Page.PAD_EDIT -> if (projet.pads[projet.padChoisi(etat)].source != null) Onglets(listOf("Son", "Lecture", "Enveloppe"), etat.ongletPadEdit) { etat.ongletPadEdit = it }
         Page.PAD_MIX -> Onglets(listOf("Mixage", "Envois", "Filtre"), etat.ongletPadMix) { etat.ongletPadMix = it }
+        Page.BROWSER -> BarreBrowser(projet, etat)
         else -> {}
+    }
+}
+
+// ---------- Browser ----------
+
+class EtatBrowser {
+    var arbre by mutableStateOf<Uri?>(null)
+    val pile = mutableStateListOf<Pair<String, String>>() // (docId, nom) du dossier racine au dossier courant
+    val entrees = mutableStateListOf<EntreeFichier>()
+    var choisi by mutableStateOf<EntreeFichier?>(null)
+    var auto by mutableStateOf(true) // pré-écoute dès qu'on touche un son
+    var suivant by mutableStateOf(false) // après chargement, passe au pad suivant
+    var occupe by mutableStateOf(false)
+    var lecture: Job? = null
+}
+
+private fun ecouterFichier(ctx: Context, b: EtatBrowser, scope: CoroutineScope, uri: Uri) {
+    b.lecture?.cancel()
+    b.lecture = scope.launch(Dispatchers.IO) {
+        try {
+            val (d, f) = Decodeur.decoder(ctx, uri, maxSecondes = 30)
+            if (isActive) Moteur.ecouter(d, f.toFloat())
+        } catch (e: Exception) {
+            // son illisible : pas de pré-écoute
+        }
+    }
+}
+
+private fun chargerFichierBrowser(ctx: Context, projet: Projet, etat: EtatUi, scope: CoroutineScope, uri: Uri) {
+    val b = etat.browser
+    val pad = projet.padChoisi(etat)
+    b.occupe = true
+    scope.launch {
+        try {
+            projet.chargerFichier(pad, uri)
+            Toast.makeText(ctx, "Chargé dans ${Projet.nomPad(pad)}", Toast.LENGTH_SHORT).show()
+            if (b.suivant && etat.padLocal < Projet.PADS_PAR_TRACK - 1) {
+                etat.padLocal += 1
+                etat.banque = etat.padLocal / 16
+            }
+        } catch (e: Exception) {
+            Toast.makeText(ctx, "Impossible de lire ce son : ${e.message}", Toast.LENGTH_LONG).show()
+        }
+        b.occupe = false
+    }
+}
+
+@Composable
+private fun PageBrowser(projet: Projet, etat: EtatUi, bib: Bibliotheque) {
+    val b = etat.browser
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    fun ouvrir() {
+        val arbre = b.arbre ?: return
+        val dossier = b.pile.lastOrNull()?.first ?: return
+        scope.launch {
+            val liste = withContext(Dispatchers.IO) { bib.lister(arbre, dossier) }
+            b.entrees.clear()
+            b.entrees.addAll(liste)
+        }
+    }
+    fun choisirDossier(arbre: Uri) {
+        b.arbre = arbre
+        b.pile.clear()
+        b.pile.add(bib.racine(arbre) to bib.nom(arbre))
+        b.choisi = null
+        ouvrir()
+    }
+    LaunchedEffect(Unit) {
+        if (b.arbre == null || b.arbre !in bib.dossiers) bib.dossiers.firstOrNull()?.let { choisirDossier(it) } else ouvrir()
+    }
+    DisposableEffect(Unit) { onDispose { Moteur.arreterEcoute() } }
+    val lanceurDossier = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            bib.ajouter(uri)
+            choisirDossier(uri)
+        }
+    }
+    val lanceurFichier = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) chargerFichierBrowser(ctx, projet, etat, scope, uri)
+    }
+
+    Titre("Dossiers")
+    Ligne {
+        bib.dossiers.forEachIndexed { i, d ->
+            Choix("${i + 1} · ${bib.nom(d)}", d == b.arbre, taille = 14) { choisirDossier(d) }
+        }
+        if (bib.dossiers.size < 5) Bouton("+ Dossier") { lanceurDossier.launch(null) }
+        Bouton("Fichier…") { lanceurFichier.launch(arrayOf("audio/*")) }
+    }
+    if (bib.dossiers.isEmpty()) {
+        Aide("Ajoute un dossier de sons de ton téléphone (par exemple Download ou Samples) avec « + Dossier ». L'app s'en souviendra. « Fichier… » ouvre le sélecteur d'Android pour un son isolé (Drive, etc.).")
+        return
+    }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Bouton("↑", Modifier.width(52.dp), active = b.pile.size > 1) {
+            b.pile.removeAt(b.pile.lastIndex)
+            ouvrir()
+        }
+        Text(b.pile.joinToString(" / ") { it.second }, color = Couleurs.Texte2, fontSize = 14.sp, maxLines = 2, modifier = Modifier.weight(1f))
+        b.arbre?.let { a -> Bouton("Retirer", couleur = Couleurs.PadVide) { bib.retirer(a); b.arbre = null; bib.dossiers.firstOrNull()?.let { choisirDossier(it) } } }
+    }
+    if (b.entrees.isEmpty()) Aide("Aucun son ni dossier ici.")
+    for (e in b.entrees.take(500)) {
+        val choisi = b.choisi?.docId == e.docId
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(if (choisi) Couleurs.RougeSombre else Couleurs.Pad)
+                .clickable {
+                    if (e.dossier) {
+                        b.pile.add(e.docId to e.nom)
+                        b.choisi = null
+                        ouvrir()
+                    } else {
+                        b.choisi = e
+                        if (b.auto) ecouterFichier(ctx, b, scope, e.uri)
+                    }
+                }
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(if (e.dossier) "▸" else "♪", color = if (e.dossier) Couleurs.Jaune else Couleurs.Cyan, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Text(e.nom, color = Couleurs.Texte, fontSize = 15.sp, maxLines = 1)
+        }
+    }
+    if (b.entrees.size > 500) Aide("Seuls les 500 premiers éléments sont affichés.")
+}
+
+/** Barre du bas du Browser : écouter, options, charger dans le pad choisi. */
+@Composable
+private fun BarreBrowser(projet: Projet, etat: EtatUi) {
+    val b = etat.browser
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Bouton("▶", Modifier.width(56.dp).height(56.dp), active = b.choisi != null) { b.choisi?.let { ecouterFichier(ctx, b, scope, it.uri) } }
+        Choix("AUTO", b.auto, Modifier.height(56.dp), taille = 13) { b.auto = !b.auto }
+        Choix("PAD +1", b.suivant, Modifier.height(56.dp), taille = 13) { b.suivant = !b.suivant }
+        Bouton(
+            if (b.occupe) "Chargement…" else "CHARGER → ${Projet.nomPad(projet.padChoisi(etat))}",
+            Modifier.weight(1f).height(56.dp), couleur = Couleurs.Rouge, active = b.choisi != null && !b.occupe,
+        ) { b.choisi?.let { chargerFichierBrowser(ctx, projet, etat, scope, it.uri) } }
     }
 }
 
@@ -1011,22 +1168,6 @@ private fun secondes(s: Float) = if (s < 1f) "${(s * 1000).roundToInt()} ms" els
 private fun PagePadEdit(projet: Projet, etat: EtatUi) {
     val pad = projet.padChoisi(etat)
     val v = projet.version
-    val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var chargement by remember { mutableStateOf(false) }
-    val lanceur = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            chargement = true
-            scope.launch {
-                try {
-                    projet.chargerFichier(pad, uri)
-                } catch (e: Exception) {
-                    Toast.makeText(ctx, "Impossible de lire ce son : ${e.message}", Toast.LENGTH_LONG).show()
-                }
-                chargement = false
-            }
-        }
-    }
     val p = remember(pad, v) { mutableStateListOf(*Array(Moteur.NB_PARAMS) { Moteur.lire(pad, it) }) }
     fun regler(i: Int, x: Float) {
         p[i] = x
@@ -1042,14 +1183,12 @@ private fun PagePadEdit(projet: Projet, etat: EtatUi) {
     }
 
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Bouton(if (chargement) "Chargement…" else if (vide) "Charger un son" else "Remplacer", Modifier.weight(1.4f), couleur = Couleurs.RougeSombre, active = !chargement) {
-            lanceur.launch(arrayOf("audio/*"))
-        }
+        Bouton(if (vide) "Charger un son" else "Remplacer", Modifier.weight(1.4f), couleur = Couleurs.RougeSombre) { etat.page = Page.BROWSER }
         Bouton("Chop", Modifier.weight(0.8f), active = !vide) { etat.page = Page.CHOP }
         Bouton("Vider", Modifier.weight(0.8f), active = !vide) { projet.vider(pad) }
     }
     if (vide) {
-        Aide("Ce pad est vide. Charge un son (WAV, MP3, FLAC…) depuis ton téléphone.")
+        Aide("Ce pad est vide. « Charger un son » ouvre le Browser : parcours tes dossiers, écoute, puis charge.")
         return
     }
     FormeOndeZoom(pad, v, vue, p[Moteur.DEBUT], p[Moteur.FIN]) { quel, x ->
