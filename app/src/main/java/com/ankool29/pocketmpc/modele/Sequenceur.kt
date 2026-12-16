@@ -42,6 +42,7 @@ object Quantif {
 
 /** Séquence en boucle et ses réglages. Sans dépendance Android (testable). */
 class Sequenceur {
+    var nom = "" // vide : « Séquence N »
     var bpm = 120f
     var mesures = 2
     var grille = 24

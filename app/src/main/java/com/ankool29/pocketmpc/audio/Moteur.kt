@@ -71,6 +71,14 @@ object Moteur {
     external fun repeatFin(voie: Int)
     external fun reglerFx(index: Int, valeur: Float)
 
+    // Tracks : pads de la track t = t * 64 .. t * 64 + 63
+    const val NB_TRACKS = 8
+    const val PADS_PAR_TRACK = 64
+    /** Gain effectif de la track (volume, mute et solo appliqués). */
+    external fun reglerTrack(track: Int, gain: Float)
+    /** Crête de chaque track depuis le dernier appel (vumètres). */
+    external fun niveaux(): FloatArray
+
     // Export WAV 48 kHz 16 bits (le descripteur est fermé par le moteur)
     external fun exporterWav(fd: Int, song: Boolean, tours: Int): Boolean
     external fun exporterPad(fd: Int, pad: Int): Boolean

@@ -12,7 +12,9 @@
 
 namespace pm {
 
-constexpr int NB_PADS = 64;
+constexpr int NB_TRACKS = 8;
+constexpr int PADS_PAR_TRACK = 64;              // 4 banques x 16 par track
+constexpr int NB_PADS = NB_TRACKS * PADS_PAR_TRACK;
 constexpr int NB_VOIX = 32;
 constexpr int NB_REPEATS = 10;           // un par doigt
 constexpr int NB_SEQ = 8;
@@ -173,6 +175,9 @@ public:
     void repeatDebut(int voie, int pad, float velocite, float accord);
     void repeatFin(int voie);
     void reglerFx(int i, float v) { if (i >= 0 && i < NB_FX) fx[i].store(v); }
+    // Mixage des tracks : gain effectif (volume, mute et solo déjà appliqués) et crête pour le vumètre
+    void reglerTrack(int t, float gain) { if (t >= 0 && t < NB_TRACKS) gainTrack[t].store(gain); }
+    float lireNiveau(int t) { return (t >= 0 && t < NB_TRACKS) ? picTrack[t].exchange(0.f) : 0.f; }
     int64_t positionTick() const { return tickAffiche.load(); }
     int64_t positionTour() const { return tourAffiche.load(); }
     bool enLecture() const { return lectureAffichee.load(); }
@@ -226,6 +231,7 @@ private:
     std::atomic<int> metronome{1};  // 0 : non, 1 : pendant REC et le décompte, 2 : toujours
     std::atomic<int> repeatGrille{24}, seqDemandee{0};
     std::atomic<float> fx[NB_FX];
+    std::atomic<float> gainTrack[NB_TRACKS], picTrack[NB_TRACKS];
     std::atomic<int64_t> tickAffiche{0}, tourAffiche{0};
     std::atomic<bool> lectureAffichee{false};
     std::atomic<int> seqAffiche{0}, etapeAffiche{0};

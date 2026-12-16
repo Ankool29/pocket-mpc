@@ -266,6 +266,14 @@ JNIEXPORT void JNICALL FN(repeatDebut)(JNIEnv*, jobject, jint voie, jint pad, jf
 }
 JNIEXPORT void JNICALL FN(repeatFin)(JNIEnv*, jobject, jint voie) { gMoteur.repeatFin(voie); }
 JNIEXPORT void JNICALL FN(reglerFx)(JNIEnv*, jobject, jint i, jfloat v) { gMoteur.reglerFx(i, v); }
+JNIEXPORT void JNICALL FN(reglerTrack)(JNIEnv*, jobject, jint t, jfloat gain) { gMoteur.reglerTrack(t, gain); }
+
+// Crête de chaque track depuis la dernière lecture (vumètres)
+JNIEXPORT jfloatArray JNICALL FN(niveaux)(JNIEnv* env, jobject) {
+    std::vector<float> r(NB_TRACKS);
+    for (int t = 0; t < NB_TRACKS; ++t) r[t] = gMoteur.lireNiveau(t);
+    return versJava(env, r);
+}
 
 // [tick (négatif pendant le décompte), tour, lecture 0/1, séquence jouée, étape du Song]
 JNIEXPORT jlongArray JNICALL FN(position)(JNIEnv* env, jobject) {

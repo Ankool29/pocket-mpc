@@ -53,6 +53,7 @@ Moteur::Moteur() {
     for (int i = 0; i < NB_SEQ; ++i) sequences[i].store(nullptr);
     const float fxDefaut[NB_FX] = {0.6f, 0.5f, 72.f, 0.35f, 0.8f};
     for (int i = 0; i < NB_FX; ++i) fx[i].store(fxDefaut[i]);
+    for (int t = 0; t < NB_TRACKS; ++t) { gainTrack[t].store(1.f); picTrack[t].store(0.f); }
     clicFort = sonClic(true);
     clicFaible = sonClic(false);
     reverbe.init(48000.f);
@@ -174,6 +175,7 @@ void Moteur::copierDepuis(Moteur& src) {
     proprioSong = src.proprioSong;
     song.store(proprioSong.get());
     for (int i = 0; i < NB_FX; ++i) fx[i].store(src.fx[i].load());
+    for (int t = 0; t < NB_TRACKS; ++t) gainTrack[t].store(src.gainTrack[t].load());
     seqDemandee.store(src.seqDemandee.load());
 }
 
@@ -411,9 +413,11 @@ void Moteur::tick(int64_t t, float fs) {
 void Moteur::mixer(float* out, float* rev, float* del, int n, float fs) {
     for (auto& v : voix) {
         if (!v.active) continue;
-        float er = 0.f, ed = 0.f, a1 = 0.f, a2 = 0.f, a3 = 0.f;
+        float er = 0.f, ed = 0.f, a1 = 0.f, a2 = 0.f, a3 = 0.f, gt = 1.f, pic = 0.f;
         bool filtre = false;
+        const int tr = v.pad >= 0 ? v.pad / PADS_PAR_TRACK : -1;
         if (v.pad >= 0) {
+            gt = gainTrack[tr].load();
             er = params[v.pad][ENV_REV].load();
             ed = params[v.pad][ENV_DEL].load();
             float f = params[v.pad][FILTRE].load();
@@ -448,12 +452,16 @@ void Moteur::mixer(float* out, float* rev, float* del, int n, float fs) {
                     s[c] = v2;
                 }
             }
+            s[0] *= gt;
+            s[1] *= gt;
+            pic = std::max(pic, std::max(std::fabs(s[0]), std::fabs(s[1])));
             out[2 * i] += s[0];
             out[2 * i + 1] += s[1];
             if (er > 0.f) { rev[2 * i] += s[0] * er; rev[2 * i + 1] += s[1] * er; }
             if (ed > 0.f) { del[2 * i] += s[0] * ed; del[2 * i + 1] += s[1] * ed; }
             v.pos += v.pas;
         }
+        if (tr >= 0 && pic > picTrack[tr].load(std::memory_order_relaxed)) picTrack[tr].store(pic, std::memory_order_relaxed);
     }
 }
 

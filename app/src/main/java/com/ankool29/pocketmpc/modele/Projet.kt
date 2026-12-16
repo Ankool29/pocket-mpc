@@ -20,6 +20,16 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.UUID
 
+/** Une track : un kit de 64 pads (drum) ou un keygroup (futurs moteurs de synthèse). */
+class TrackInfo(n: Int) {
+    var nom by mutableStateOf("Track $n")
+    var type by mutableIntStateOf(0) // 0 : drum kit, 1 : keygroup
+    var volume by mutableStateOf(1f)
+    var mute by mutableStateOf(false)
+    var solo by mutableStateOf(false)
+    var arme by mutableStateOf(true) // armée pour l'enregistrement
+}
+
 class PadInfo {
     var nom by mutableStateOf("")
     var source by mutableStateOf<String?>(null) // "kit:3" ou "fichier:<nom>.f32:<fréquence>"
@@ -37,7 +47,9 @@ class Projet(private val ctx: Context) {
     private val fichier = File(ctx.filesDir, "projet.json")
 
     companion object {
-        const val NB_PADS = 64
+        const val NB_TRACKS = 8
+        const val PADS_PAR_TRACK = 64
+        const val NB_PADS = NB_TRACKS * PADS_PAR_TRACK
         const val NB_SEQ = 8
         val NOMS_KIT = listOf(
             "Grosse caisse", "Caisse claire", "Charley fermé", "Charley ouvert",
@@ -52,7 +64,7 @@ class Projet(private val ctx: Context) {
         )
         val FX_DEFAUT = listOf(0.6f, 0.5f, 72f, 0.35f, 0.8f)
         private val FX_CLES = listOf("taille", "amorti", "delai", "retour", "volume")
-        fun nomPad(pad: Int) = "${"ABCD"[pad / 16]}${pad % 16 + 1}"
+        fun nomPad(pad: Int) = "${"ABCD"[pad % PADS_PAR_TRACK / 16]}${pad % 16 + 1}"
         private fun defaut(param: Int) = when (param) {
             Moteur.FIN, Moteur.VOLUME, Moteur.FILTRE -> 1.0
             else -> 0.0
@@ -91,6 +103,14 @@ class Projet(private val ctx: Context) {
         Moteur.choisirSequence(seqCourante)
         publierSong()
         for (k in fx.indices) Moteur.reglerFx(k, fx[k])
+        appliquerMix()
+    }
+
+    fun nomSequence(i: Int) = sequences[i].nom.ifBlank { "Séquence ${i + 1}" }
+
+    fun renommerSequence(i: Int, nom: String) {
+        sequences[i].nom = nom.trim()
+        versionSeq++
     }
 
     /** Change de séquence ; pendant la lecture, le changement se fait en fin de boucle. */
@@ -142,6 +162,7 @@ class Projet(private val ctx: Context) {
     fun integrerEnregistrements(f: LongArray, decalage: Int, grilleRepeat: Int) {
         val touchees = HashSet<Int>()
         for (i in 0 until f.size / 7 * 7 step 7) {
+            if (!tracks[(f[i + 1].toInt() / PADS_PAR_TRACK).coerceIn(0, NB_TRACKS - 1)].arme) continue // track non armée
             val idx = f[i + 6].toInt().coerceIn(0, NB_SEQ - 1)
             val s = sequences[idx]
             val tick = f[i].toInt()
@@ -157,6 +178,17 @@ class Projet(private val ctx: Context) {
             touchees.add(idx)
         }
         touchees.forEach { publier(it) }
+    }
+
+    // ---------- Tracks ----------
+
+    val tracks = List(NB_TRACKS) { TrackInfo(it + 1) }
+    var trackActive by mutableIntStateOf(0)
+
+    /** Envoie volume, mute et solo de chaque track au moteur. */
+    fun appliquerMix() {
+        val solo = tracks.any { it.solo }
+        tracks.forEachIndexed { t, tr -> Moteur.reglerTrack(t, if (tr.mute || (solo && !tr.solo)) 0f else tr.volume) }
     }
 
     // ---------- Song ----------
@@ -241,7 +273,7 @@ class Projet(private val ctx: Context) {
         val source = pads[src].source ?: return
         val base = pads[src].nom.ifBlank { "Tranche" }
         tranches.take(16).forEachIndexed { i, (a, b) ->
-            val dst = banque * 16 + i
+            val dst = src / PADS_PAR_TRACK * PADS_PAR_TRACK + banque * 16 + i
             Moteur.copier(src, dst, a, b)
             pads[dst].nom = "$base ${i + 1}"
             pads[dst].source = source
@@ -258,14 +290,14 @@ class Projet(private val ctx: Context) {
     }
 
     /** Exporte chaque pad de la [banque] en WAV (début, fin, accord, volume et filtre appliqués) dans le dossier choisi. */
-    suspend fun exporterBanque(arbre: Uri, banque: Int): Int = withContext(Dispatchers.IO) {
+    suspend fun exporterBanque(arbre: Uri, track: Int, banque: Int): Int = withContext(Dispatchers.IO) {
         val r = ctx.contentResolver
         val dossier = DocumentsContract.buildDocumentUriUsingTree(arbre, DocumentsContract.getTreeDocumentId(arbre))
         var n = 0
         for (i in 0 until 16) {
-            val p = banque * 16 + i
+            val p = track * PADS_PAR_TRACK + banque * 16 + i
             if (pads[p].source == null) continue
-            val nom = "${"ABCD"[banque]}${(i + 1).toString().padStart(2, '0')} ${pads[p].nom}"
+            val nom = "${tracks[track].nom} ${"ABCD"[banque]}${(i + 1).toString().padStart(2, '0')} ${pads[p].nom}"
                 .replace(Regex("[^\\p{L}\\p{N} _-]"), "_").trim()
             try {
                 val doc = DocumentsContract.createDocument(r, dossier, "audio/wav", "$nom.wav") ?: continue
@@ -296,7 +328,9 @@ class Projet(private val ctx: Context) {
         FX_CLES.forEachIndexed { k, cle -> effets.put(cle, fx[k].toDouble()) }
         fichier.writeText(
             JSONObject().put("version", 3).put("pads", tab).put("sequences", seqs)
-                .put("seqCourante", seqCourante).put("song", so).put("fx", effets).toString(),
+                .put("seqCourante", seqCourante).put("trackActive", trackActive).put("tracks", JSONArray().also { a ->
+                    for (t in tracks) a.put(JSONObject().put("nom", t.nom).put("type", t.type).put("volume", t.volume.toDouble()).put("mute", t.mute).put("solo", t.solo).put("arme", t.arme))
+                }).put("song", so).put("fx", effets).toString(),
         )
         val utilises = pads.mapNotNull { it.source }.filter { it.startsWith("fichier:") }.map { it.split(":")[1] }.toSet()
         dossierSons.listFiles()?.forEach { if (it.name !in utilises) it.delete() }
@@ -305,11 +339,12 @@ class Projet(private val ctx: Context) {
     private fun versJson(s: Sequenceur): JSONObject {
         val notes = JSONArray()
         for (n in s.notes) notes.put(JSONArray().put(n.tick).put(n.pad).put(n.velocite.toDouble()).put(n.longueur).put(n.accord.toDouble()))
-        return JSONObject().put("bpm", s.bpm.toDouble()).put("mesures", s.mesures).put("grille", s.grille)
+        return JSONObject().put("nom", s.nom).put("bpm", s.bpm.toDouble()).put("mesures", s.mesures).put("grille", s.grille)
             .put("swing", s.swing).put("clic", s.metronome).put("decompte", s.decompte).put("notes", notes)
     }
 
     private fun depuisJson(js: JSONObject, s: Sequenceur) {
+        s.nom = js.optString("nom", "")
         s.bpm = js.optDouble("bpm", 120.0).toFloat()
         s.mesures = js.optInt("mesures", 2)
         s.grille = js.optInt("grille", 24)
@@ -348,6 +383,18 @@ class Projet(private val ctx: Context) {
             json.optJSONObject("sequence")?.let { depuisJson(it, sequences[0]) } // ancien format
         }
         seqCourante = json.optInt("seqCourante", 0).coerceIn(0, NB_SEQ - 1)
+        trackActive = json.optInt("trackActive", 0).coerceIn(0, NB_TRACKS - 1)
+        json.optJSONArray("tracks")?.let { a ->
+            for (t in 0 until minOf(NB_TRACKS, a.length())) {
+                val o = a.getJSONObject(t)
+                tracks[t].nom = o.optString("nom", "Track ${t + 1}")
+                tracks[t].type = o.optInt("type", 0)
+                tracks[t].volume = o.optDouble("volume", 1.0).toFloat()
+                tracks[t].mute = o.optBoolean("mute", false)
+                tracks[t].solo = o.optBoolean("solo", false)
+                tracks[t].arme = o.optBoolean("arme", true)
+            }
+        }
         json.optJSONArray("song")?.let { so ->
             for (i in 0 until so.length()) {
                 val e = so.getJSONArray(i)
