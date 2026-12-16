@@ -36,7 +36,7 @@ Tout nouvel écran suit ces règles.
 | Track Mixer (143) | Page **Mixer** (appui long sur le fader) | ⬜ | Une tranche par track : volume, pan, M/S, envois. |
 | Pad Mixer (148) | Page **Pad Mix** | ✅ | Tranches par pad : fader + vumètre, pan, M/S, envois, filtre. |
 | Sounds (152) | — | ✖ | Presets de plugins. |
-| XYFX (154) | Page **XYFX** (depuis FX) | ⬜ | Pad XY plein écran sur deux paramètres d'effet, retour au relâchement. |
+| XYFX (154) | Page **XYFX** (depuis FX) | 🎁 bonus | Pad XY plein écran sur deux paramètres d'effet, retour au relâchement. |
 | Arrange (157) | Remplacé par **Song** | 🟡 | Song simple (séquences × répétitions) : fonctionne, écran à remettre. |
 | List Edit (189) | — | ✖ | Remplacé par l'éditeur en grille. |
 | Track Edit Mode (195) | Page **Pad Edit** | 🟡 | Fait : son, début/fin avec zoom, accord fin, inversé, One-shot/Note-on/Toggle, mono/poly, groupes mute, enveloppe. À faire : boucle, couches (vélocité, cycle, aléatoire), lecture simultanée. |
@@ -62,14 +62,17 @@ Tout nouvel écran suit ces règles.
 1. ~~Browser~~ (fait).
 2. ~~Mute~~ (fait).
 3. ~~Séquences et Song~~ (fait).
-4. **XYFX**.
-5. **Grille** : éditeur de coups.
-6. **Mixer** des tracks.
-7. **FX par track** (inserts), puis **Pad Edit** priorité 2 (boucle, couches, lecture simultanée).
-8. **Mod** : LFO, vélocité, enveloppe de filtre.
-9. **Sampler** au micro.
-10. **Keygroups** : premier moteur de synthèse (Plaits), gammes et accords sur les pads.
-11. Retour des **Q-Links**, kits **.xpm**.
+4. **Grille** : éditeur de coups.
+5. **Mixer** des tracks.
+6. **FX par track** (inserts), puis **Pad Edit** priorité 2 (boucle, couches, lecture simultanée).
+7. **Mod** : LFO, vélocité, enveloppe de filtre.
+8. **Sampler** au micro.
+9. **Keygroups** : premier moteur de synthèse (Plaits), gammes et accords sur les pads.
+10. Retour des **Q-Links**, kits **.xpm**.
+
+## Bonus (si l'envie vient)
+
+- **XYFX** : pavé tactile qui pilote deux paramètres d'effet en direct.
 
 Chaque étape : lire les pages du manuel, proposer une liste de priorités, valider avec l'utilisateur, construire,
 puis mettre à jour ce tableau.
