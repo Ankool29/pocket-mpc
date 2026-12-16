@@ -277,6 +277,14 @@ JNIEXPORT void JNICALL FN(repeatDebut)(JNIEnv*, jobject, jint voie, jint pad, jf
 JNIEXPORT void JNICALL FN(repeatFin)(JNIEnv*, jobject, jint voie) { gMoteur.repeatFin(voie); }
 JNIEXPORT void JNICALL FN(reglerFx)(JNIEnv*, jobject, jint i, jfloat v) { gMoteur.reglerFx(i, v); }
 JNIEXPORT void JNICALL FN(reglerTrack)(JNIEnv*, jobject, jint t, jfloat gain) { gMoteur.reglerTrack(t, gain); }
+JNIEXPORT void JNICALL FN(reglerSoloPads)(JNIEnv*, jobject, jint t, jboolean v) { gMoteur.reglerSoloPads(t, v); }
+
+// Crête des 64 pads de la track depuis la dernière lecture
+JNIEXPORT jfloatArray JNICALL FN(niveauxPads)(JNIEnv* env, jobject, jint t) {
+    std::vector<float> r(PADS_PAR_TRACK);
+    for (int i = 0; i < PADS_PAR_TRACK; ++i) r[i] = gMoteur.lireNiveauPad(t * PADS_PAR_TRACK + i);
+    return versJava(env, r);
+}
 JNIEXPORT void JNICALL FN(reglerVelociteTrack)(JNIEnv*, jobject, jint t, jfloat v) { gMoteur.reglerVelociteTrack(t, v); }
 
 // Crête de chaque track depuis la dernière lecture (vumètres)

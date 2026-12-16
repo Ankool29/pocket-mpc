@@ -65,6 +65,7 @@ class Projet(private val ctx: Context) {
             "filtre" to Moteur.FILTRE, "reso" to Moteur.RESO, "envRev" to Moteur.ENV_REV, "envDel" to Moteur.ENV_DEL,
             "inverse" to Moteur.INVERSE, "groupe" to Moteur.GROUPE, "poly" to Moteur.POLY, "att" to Moteur.ATT,
             "dec" to Moteur.DEC, "sus" to Moteur.SUS, "rel" to Moteur.REL, "finAccord" to Moteur.FIN_ACCORD,
+            "mute" to Moteur.MUTE, "solo" to Moteur.SOLO,
         )
         val FX_DEFAUT = listOf(0.6f, 0.5f, 72f, 0.35f, 0.8f)
         private val FX_CLES = listOf("taille", "amorti", "delai", "retour", "volume")
@@ -232,7 +233,13 @@ class Projet(private val ctx: Context) {
         tracks.forEachIndexed { t, tr ->
             Moteur.reglerTrack(t, if (tr.mute || (solo && !tr.solo)) 0f else tr.volume)
             Moteur.reglerVelociteTrack(t, tr.velocite)
+            appliquerSoloPads(t)
         }
+    }
+
+    /** Pad Mixer : prévient le moteur si un pad de la track [t] est en solo. */
+    fun appliquerSoloPads(t: Int) {
+        Moteur.reglerSoloPads(t, (0 until PADS_PAR_TRACK).any { Moteur.lire(t * PADS_PAR_TRACK + it, Moteur.SOLO) >= 0.5f })
     }
 
     val tracksActives get() = (0 until NB_TRACKS).filter { tracks[it].active }

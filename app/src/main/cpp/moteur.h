@@ -55,7 +55,7 @@ struct Song {
 // MODE : 0 One-shot, 1 Note-on, 2 Toggle. POLY : 0 poly, 1 mono. GROUPE : groupe mute (0 = aucun).
 // ATT, DEC, REL en secondes, SUS 0..1 (enveloppe de volume). FIN_ACCORD en centièmes de demi-ton.
 enum Param { DEBUT = 0, FIN, VOLUME, PAN, ACCORD, MODE, FILTRE, RESO, ENV_REV, ENV_DEL,
-             INVERSE, GROUPE, POLY, ATT, DEC, SUS, REL, FIN_ACCORD, NB_PARAMS };
+             INVERSE, GROUPE, POLY, ATT, DEC, SUS, REL, FIN_ACCORD, MUTE, SOLO, NB_PARAMS };
 enum ParamFx { REV_TAILLE = 0, REV_AMORTI, DEL_TICKS, DEL_RETOUR, VOLUME_GENERAL, NB_FX };
 enum TypeEvt { JOUER = 0, RELACHER, COUPER_PAD, TOUT_COUPER, DEMARRER, ARRETER, REPEAT_DEBUT, REPEAT_FIN };
 
@@ -188,6 +188,9 @@ public:
     void reglerTrack(int t, float gain) { if (t >= 0 && t < NB_TRACKS) gainTrack[t].store(gain); }
     void reglerVelociteTrack(int t, float v) { if (t >= 0 && t < NB_TRACKS) velTrack[t].store(v); }
     int64_t positionAbs() const { return absAffiche.load(); }
+    // Pad Mixer : une track a-t-elle un pad en solo, et crête de chaque pad
+    void reglerSoloPads(int t, bool v) { if (t >= 0 && t < NB_TRACKS) soloPads[t].store(v); }
+    float lireNiveauPad(int p) { return valide(p) ? picPad[p].exchange(0.f) : 0.f; }
     float lireNiveau(int t) { return (t >= 0 && t < NB_TRACKS) ? picTrack[t].exchange(0.f) : 0.f; }
     int64_t positionTick() const { return tickAffiche.load(); }
     int64_t positionTour() const { return tourAffiche.load(); }
@@ -246,6 +249,8 @@ private:
     std::atomic<float> fx[NB_FX];
     std::atomic<float> gainTrack[NB_TRACKS], picTrack[NB_TRACKS], velTrack[NB_TRACKS];
     std::atomic<int64_t> absAffiche{0};
+    std::atomic<bool> soloPads[NB_TRACKS];
+    std::atomic<float> picPad[NB_PADS];
     std::atomic<int64_t> tickAffiche{0}, tourAffiche{0};
     std::atomic<bool> lectureAffichee{false};
     std::atomic<int> seqAffiche{0}, etapeAffiche{0};

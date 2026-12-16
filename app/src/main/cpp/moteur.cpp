@@ -51,8 +51,10 @@ Moteur::Moteur() {
     for (int p = 0; p < NB_PADS; ++p) {
         actifs[p].store(nullptr);
         relacheA[p] = -1;
+        picPad[p].store(0.f);
         for (int k = 0; k < NB_PARAMS; ++k) params[p][k].store(valeurParDefaut(k));
     }
+    for (int t = 0; t < NB_TRACKS; ++t) soloPads[t].store(false);
     for (int i = 0; i < NB_SEQ; ++i) sequences[i].store(nullptr);
     const float fxDefaut[NB_FX] = {0.6f, 0.5f, 72.f, 0.35f, 0.8f};
     for (int i = 0; i < NB_FX; ++i) fx[i].store(fxDefaut[i]);
@@ -178,7 +180,11 @@ void Moteur::copierDepuis(Moteur& src) {
     proprioSong = src.proprioSong;
     song.store(proprioSong.get());
     for (int i = 0; i < NB_FX; ++i) fx[i].store(src.fx[i].load());
-    for (int t = 0; t < NB_TRACKS; ++t) { gainTrack[t].store(src.gainTrack[t].load()); velTrack[t].store(src.velTrack[t].load()); }
+    for (int t = 0; t < NB_TRACKS; ++t) {
+        gainTrack[t].store(src.gainTrack[t].load());
+        velTrack[t].store(src.velTrack[t].load());
+        soloPads[t].store(src.soloPads[t].load());
+    }
     seqDemandee.store(src.seqDemandee.load());
 }
 
@@ -503,6 +509,8 @@ void Moteur::mixer(float* out, float* rev, float* del, int n, float fs) {
         const int tr = v.pad >= 0 ? v.pad / PADS_PAR_TRACK : -1;
         if (v.pad >= 0) {
             gt = gainTrack[tr].load();
+            // Pad Mixer : pad coupé, ou un autre pad de la track en solo
+            if (params[v.pad][MUTE].load() >= 0.5f || (soloPads[tr].load() && params[v.pad][SOLO].load() < 0.5f)) gt = 0.f;
             er = params[v.pad][ENV_REV].load();
             ed = params[v.pad][ENV_DEL].load();
             float f = params[v.pad][FILTRE].load();
@@ -557,6 +565,7 @@ void Moteur::mixer(float* out, float* rev, float* del, int n, float fs) {
             v.pos += v.pas;
         }
         if (tr >= 0 && pic > picTrack[tr].load(std::memory_order_relaxed)) picTrack[tr].store(pic, std::memory_order_relaxed);
+        if (v.pad >= 0 && pic > picPad[v.pad].load(std::memory_order_relaxed)) picPad[v.pad].store(pic, std::memory_order_relaxed);
     }
 }
 

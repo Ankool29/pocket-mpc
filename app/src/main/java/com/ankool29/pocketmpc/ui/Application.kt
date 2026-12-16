@@ -10,10 +10,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -791,7 +793,7 @@ private fun GrillePads(projet: Projet, etat: EtatUi, modifier: Modifier, jouable
 private fun ColumnScope.PageSecondaire(projet: Projet, etat: EtatUi) {
     EnTete(projet, etat, etat.page.titre, if (etat.page == Page.CHOP) Page.PAD_EDIT else Page.PRINCIPALE)
     // Les pages qui travaillent sur un pad montrent le pad choisi en haut, avec un menu de tous les pads.
-    if (etat.page == Page.PAD_EDIT || etat.page == Page.PAD_MIX || etat.page == Page.CHOP) SelecteurPad(projet, etat)
+    if (etat.page == Page.PAD_EDIT || etat.page == Page.CHOP) SelecteurPad(projet, etat)
     Box(Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(12.dp)).background(Couleurs.Panneau)) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             when (etat.page) {
@@ -1168,28 +1170,146 @@ private fun PageChop(projet: Projet, etat: EtatUi) {
     Aide("Les pads ${LETTRES[banqueCible]}1 à ${LETTRES[banqueCible]}${tranches.size} de cette track seront remplacés.")
 }
 
-// ---------- Pad Mix (provisoire : réglages existants du pad) ----------
+// ---------- Pad Mix (tranches de console, une par pad) ----------
+
+/** Barre verticale : glisser vers le haut ou le bas, double-tape pour la valeur par défaut. */
+@Composable
+private fun BarreVerticale(titre: String, valeur: Float, plage: ClosedFloatingPointRange<Float>, texte: String, defaut: Float, modifier: Modifier, onChange: (Float) -> Unit) {
+    val actuelle by rememberUpdatedState(valeur)
+    val changer by rememberUpdatedState(onChange)
+    val etendue = plage.endInclusive - plage.start
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(texte, color = Couleurs.Texte, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        Box(
+            Modifier.weight(1f).fillMaxWidth().padding(vertical = 4.dp).clip(RoundedCornerShape(8.dp)).background(Couleurs.PadVide)
+                .pointerInput(plage) {
+                    var brut = 0f
+                    detectVerticalDragGestures(onDragStart = { brut = actuelle }) { c, d ->
+                        c.consume()
+                        brut = (brut - d / size.height * etendue).coerceIn(plage.start, plage.endInclusive)
+                        changer(brut)
+                    }
+                }
+                .pointerInput(defaut) { detectTapGestures(onDoubleTap = { changer(defaut) }) },
+            contentAlignment = Alignment.BottomCenter,
+        ) {
+            Box(Modifier.fillMaxWidth().fillMaxHeight(((valeur - plage.start) / etendue).coerceIn(0f, 1f)).background(Couleurs.RougeSombre))
+        }
+        Text(titre, color = Couleurs.Texte2, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+    }
+}
+
+/** Panoramique compact : glisser à gauche ou à droite, double-tape pour centrer. */
+@Composable
+private fun PanMini(valeur: Float, onChange: (Float) -> Unit) {
+    val actuelle by rememberUpdatedState(valeur)
+    val changer by rememberUpdatedState(onChange)
+    Box(
+        Modifier.fillMaxWidth().height(38.dp).clip(RoundedCornerShape(8.dp)).background(Couleurs.PadVide)
+            .pointerInput(Unit) {
+                var brut = 0f
+                detectHorizontalDragGestures(onDragStart = { brut = actuelle }) { c, d ->
+                    c.consume()
+                    brut = (brut + d / size.width * 2f).coerceIn(-1f, 1f)
+                    changer(brut)
+                }
+            }
+            .pointerInput(Unit) { detectTapGestures(onDoubleTap = { changer(0f) }) },
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            val w = size.width
+            drawLine(Couleurs.Bord, Offset(w / 2, 0f), Offset(w / 2, size.height), 2f)
+            val x = w / 2 + valeur * w / 2
+            drawLine(Couleurs.Rouge, Offset(w / 2, size.height / 2), Offset(x, size.height / 2), 8f)
+        }
+        Text(
+            if (abs(valeur) < 0.02f) "C" else if (valeur < 0) "G${(-valeur * 100).roundToInt()}" else "D${(valeur * 100).roundToInt()}",
+            color = Couleurs.Texte, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+        )
+    }
+}
 
 @Composable
 private fun PagePadMix(projet: Projet, etat: EtatUi) {
-    val pad = projet.padChoisi(etat)
+    val t = projet.trackActive
+    val base = t * Projet.PADS_PAR_TRACK
     val v = projet.version
-    val valeurs = remember(pad, v) { mutableStateListOf(*Array(Moteur.NB_PARAMS) { Moteur.lire(pad, it) }) }
-    fun regler(p: Int, x: Float) {
-        valeurs[p] = x
-        Moteur.regler(pad, p, x)
+    var onglet by remember { mutableIntStateOf(0) }
+    var avecSon by remember { mutableStateOf(true) }
+    // Réglages des 64 pads de la track, relus quand la track ou les sons changent
+    val p = remember(t, v) { List(Projet.PADS_PAR_TRACK) { i -> mutableStateListOf(*Array(Moteur.NB_PARAMS) { Moteur.lire(base + i, it) }) } }
+    fun regler(i: Int, param: Int, x: Float) {
+        p[i][param] = x
+        Moteur.regler(base + i, param, x)
+        if (param == Moteur.SOLO) projet.appliquerSoloPads(t)
     }
-    Text("PAD ${Projet.nomPad(pad)} · ${projet.pads[pad].nom.ifBlank { "vide" }}", color = Couleurs.Texte, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-    Reglage("Volume", valeurs[Moteur.VOLUME], 0f..1.5f, pourcent(valeurs[Moteur.VOLUME]), 1f) { regler(Moteur.VOLUME, it) }
-    val pan = valeurs[Moteur.PAN]
-    Reglage("Panoramique", pan, -1f..1f, if (abs(pan) < 0.02f) "Centre" else if (pan < 0) "G ${pourcent(-pan)}" else "D ${pourcent(pan)}", 0f) { regler(Moteur.PAN, it) }
-    Reglage("Accord", valeurs[Moteur.ACCORD], -24f..24f, "%+d".format(valeurs[Moteur.ACCORD].roundToInt()), 0f, entier = true) { regler(Moteur.ACCORD, it) }
-    val filtre = valeurs[Moteur.FILTRE]
-    Reglage("Filtre", filtre, 0f..1f, if (filtre >= 0.999f) "Ouvert" else "${(20 * Math.pow(1000.0, filtre.toDouble())).roundToInt()} Hz", 1f) { regler(Moteur.FILTRE, it) }
-    Reglage("Résonance", valeurs[Moteur.RESO], 0f..1f, pourcent(valeurs[Moteur.RESO]), 0f) { regler(Moteur.RESO, it) }
-    Reglage("Envoi réverbe", valeurs[Moteur.ENV_REV], 0f..1f, pourcent(valeurs[Moteur.ENV_REV]), 0f) { regler(Moteur.ENV_REV, it) }
-    Reglage("Envoi délai", valeurs[Moteur.ENV_DEL], 0f..1f, pourcent(valeurs[Moteur.ENV_DEL]), 0f) { regler(Moteur.ENV_DEL, it) }
-    Aide("Glisse sur une barre pour régler, double-tape pour la valeur par défaut.")
+    // Vumètres des pads
+    val niveaux = remember(t) { mutableStateListOf(*Array(Projet.PADS_PAR_TRACK) { 0f }) }
+    LaunchedEffect(t) {
+        while (true) {
+            val n = Moteur.niveauxPads(t)
+            for (i in n.indices) niveaux[i] = maxOf(n[i], niveaux[i] * 0.85f)
+            delay(40)
+        }
+    }
+
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf("MIXAGE", "ENVOIS", "FILTRE").forEachIndexed { i, nom -> Choix(nom, onglet == i, Modifier.weight(1f), taille = 13) { onglet = i } }
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        for (b in 0 until 4) Choix(LETTRES[b].toString(), etat.banque == b, Modifier.weight(1f)) { etat.banque = b }
+        Choix("Avec son", avecSon, taille = 13) { avecSon = !avecSon }
+    }
+    val locaux = (0 until 16).map { etat.banque * 16 + it }.filter { !avecSon || projet.pads[base + it].source != null }
+    if (locaux.isEmpty()) {
+        Aide("Aucun pad avec un son dans cette banque.")
+        return
+    }
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        for (i in locaux) {
+            val choisi = etat.padLocal == i
+            val forme = RoundedCornerShape(10.dp)
+            Column(
+                Modifier.width(88.dp).height(400.dp).clip(forme).background(if (choisi) Color(0xFF26262C) else Couleurs.Pad)
+                    .border(2.dp, if (choisi) Color.White else Couleurs.Bord, forme).padding(6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                // En-tête : touche pour choisir le pad (avec pré-écoute)
+                Column(
+                    Modifier.fillMaxWidth().clickable { etat.padLocal = i; Moteur.jouer(base + i, 1f) },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(Projet.nomPad(base + i), color = Couleurs.Rouge, fontSize = 15.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                    Text(projet.pads[base + i].nom.ifBlank { "—" }, color = Couleurs.Texte, fontSize = 12.sp, maxLines = 1)
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Choix("M", p[i][Moteur.MUTE] >= 0.5f, Modifier.weight(1f), couleur = Color(0xFFE0A020), taille = 14) {
+                        regler(i, Moteur.MUTE, if (p[i][Moteur.MUTE] >= 0.5f) 0f else 1f)
+                    }
+                    Choix("S", p[i][Moteur.SOLO] >= 0.5f, Modifier.weight(1f), couleur = Color(0xFF2F8FE0), taille = 14) {
+                        regler(i, Moteur.SOLO, if (p[i][Moteur.SOLO] >= 0.5f) 0f else 1f)
+                    }
+                }
+                when (onglet) {
+                    0 -> {
+                        PanMini(p[i][Moteur.PAN]) { regler(i, Moteur.PAN, it) }
+                        FaderVumetre(p[i][Moteur.VOLUME], niveaux[i], Modifier.fillMaxWidth().weight(1f)) { regler(i, Moteur.VOLUME, it) }
+                    }
+                    1 -> Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        BarreVerticale("RÉV.", p[i][Moteur.ENV_REV], 0f..1f, pourcent(p[i][Moteur.ENV_REV]), 0f, Modifier.weight(1f).fillMaxHeight()) { regler(i, Moteur.ENV_REV, it) }
+                        BarreVerticale("DÉL.", p[i][Moteur.ENV_DEL], 0f..1f, pourcent(p[i][Moteur.ENV_DEL]), 0f, Modifier.weight(1f).fillMaxHeight()) { regler(i, Moteur.ENV_DEL, it) }
+                    }
+                    else -> Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        val f = p[i][Moteur.FILTRE]
+                        BarreVerticale("FILTRE", f, 0f..1f, if (f >= 0.999f) "Ouv." else "${(20 * Math.pow(1000.0, f.toDouble()) / 1000).let { if (it >= 1) "%.1fk".format(it) else "${(it * 1000).roundToInt()}" }}", 1f, Modifier.weight(1f).fillMaxHeight()) { regler(i, Moteur.FILTRE, it) }
+                        BarreVerticale("RÉSO", p[i][Moteur.RESO], 0f..1f, pourcent(p[i][Moteur.RESO]), 0f, Modifier.weight(1f).fillMaxHeight()) { regler(i, Moteur.RESO, it) }
+                    }
+                }
+            }
+        }
+    }
+    Aide("Glisse pour régler, double-tape pour la valeur par défaut. Touche le nom d'un pad pour le choisir et l'écouter. Fais défiler les tranches à gauche ou à droite.")
 }
 
 // ---------- FX (provisoire : effets généraux et export) ----------

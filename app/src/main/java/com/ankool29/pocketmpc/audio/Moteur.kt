@@ -25,7 +25,9 @@ object Moteur {
     const val SUS = 15 // 0..1
     const val REL = 16
     const val FIN_ACCORD = 17 // centièmes de demi-ton
-    const val NB_PARAMS = 18
+    const val MUTE = 18 // Pad Mixer (0/1)
+    const val SOLO = 19
+    const val NB_PARAMS = 20
 
     // Effets généraux
     const val FX_REV_TAILLE = 0
@@ -90,6 +92,10 @@ object Moteur {
     external fun reglerTrack(track: Int, gain: Float)
     /** Vélocité de la track (1 = 100 %). */
     external fun reglerVelociteTrack(track: Int, velocite: Float)
+    /** Indique au moteur si un pad de la track est en solo. */
+    external fun reglerSoloPads(track: Int, actif: Boolean)
+    /** Crête des 64 pads de la track depuis le dernier appel. */
+    external fun niveauxPads(track: Int): FloatArray
     /** Crête de chaque track depuis le dernier appel (vumètres). */
     external fun niveaux(): FloatArray
 
