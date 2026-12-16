@@ -85,7 +85,6 @@ class Projet(private val ctx: Context) {
     val sequence get() = sequences[seqCourante]
     var versionSeq by mutableIntStateOf(0)
         private set
-        private set
     /** Historique d'annulation (30 niveaux) : séquence et ses notes avant chaque opération. */
     private val historique = ArrayDeque<Pair<Int, List<Note>>>()
     var nbAnnulations by mutableIntStateOf(0)
