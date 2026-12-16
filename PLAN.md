@@ -6,6 +6,18 @@ textes lisibles, une chose à la fois. On ne copie pas ce qui n'a pas de sens su
 
 Légende : ✅ fait · 🟡 partiel ou provisoire · ⬜ à faire · ✖ hors périmètre
 
+## Identité graphique
+
+L'utilisateur a une vraie MPC One+ : l'app doit lui ressembler visuellement, pour s'y retrouver d'un coup d'œil.
+Repères tirés des captures du manuel :
+- fond gris anthracite, panneaux gris un peu plus clairs, peu de bords ;
+- barre d'en-tête rouge cramoisi en haut des pages d'édition (programme, pad, réglages) ;
+- petites étiquettes grises en MAJUSCULES au-dessus de chaque valeur, valeurs en grand, en turquoise (cyan) ;
+- onglets en bas de l'écran (MASTER, SAMPLES, …), l'onglet actif souligné de rouge ;
+- forme d'onde jaune (Main Mode) ou turquoise, marqueurs S vert et E rouge ;
+- boutons rectangulaires sombres, bouton actif rouge ; pads gris qui s'allument en couleur.
+Tout nouvel écran suit ces règles.
+
 ## Structure
 
 - **Projet** : 8 séquences (avec leur nom, tempo, longueur, quantification, swing), un Song, 8 tracks.
