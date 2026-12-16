@@ -12,11 +12,20 @@ object Moteur {
     const val VOLUME = 2
     const val PAN = 3
     const val ACCORD = 4
-    const val MODE = 5 // 0 = One-shot, 1 = Note-on
+    const val MODE = 5 // 0 = One-shot, 1 = Note-on, 2 = Toggle
     const val FILTRE = 6 // 0..1, 1 = ouvert
     const val RESO = 7
     const val ENV_REV = 8 // envoi vers la réverbe
     const val ENV_DEL = 9 // envoi vers le délai
+    const val INVERSE = 10 // lecture à l'envers (0/1)
+    const val GROUPE = 11 // groupe mute, 0 = aucun
+    const val POLY = 12 // 0 poly, 1 mono
+    const val ATT = 13 // enveloppe de volume (secondes)
+    const val DEC = 14
+    const val SUS = 15 // 0..1
+    const val REL = 16
+    const val FIN_ACCORD = 17 // centièmes de demi-ton
+    const val NB_PARAMS = 18
 
     // Effets généraux
     const val FX_REV_TAILLE = 0
@@ -45,6 +54,8 @@ object Moteur {
     external fun lire(pad: Int, param: Int): Float
     external fun duree(pad: Int): Float
     external fun apercu(pad: Int, n: Int): FloatArray
+    /** Comme [apercu], entre les fractions [de] et [a] du son (zoom). */
+    external fun apercuPlage(pad: Int, n: Int, de: Float, a: Float): FloatArray
     external fun enveloppe(pad: Int, n: Int): FloatArray
 
     // Séquences et Song

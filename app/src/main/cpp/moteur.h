@@ -4,6 +4,7 @@
 #pragma once
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstdint>
 #include <memory>
 #include <mutex>
@@ -50,7 +51,10 @@ struct Song {
     std::vector<std::pair<int, int>> etapes;
 };
 
-enum Param { DEBUT = 0, FIN, VOLUME, PAN, ACCORD, MODE, FILTRE, RESO, ENV_REV, ENV_DEL, NB_PARAMS };
+// MODE : 0 One-shot, 1 Note-on, 2 Toggle. POLY : 0 poly, 1 mono. GROUPE : groupe mute (0 = aucun).
+// ATT, DEC, REL en secondes, SUS 0..1 (enveloppe de volume). FIN_ACCORD en centièmes de demi-ton.
+enum Param { DEBUT = 0, FIN, VOLUME, PAN, ACCORD, MODE, FILTRE, RESO, ENV_REV, ENV_DEL,
+             INVERSE, GROUPE, POLY, ATT, DEC, SUS, REL, FIN_ACCORD, NB_PARAMS };
 enum ParamFx { REV_TAILLE = 0, REV_AMORTI, DEL_TICKS, DEL_RETOUR, VOLUME_GENERAL, NB_FX };
 enum TypeEvt { JOUER = 0, RELACHER, COUPER_PAD, TOUT_COUPER, DEMARRER, ARRETER, REPEAT_DEBUT, REPEAT_FIN };
 
@@ -109,6 +113,10 @@ struct Voix {
     bool relachee = false;
     uint32_t age = 0;
     float s1[2] = {0, 0}, s2[2] = {0, 0};  // états du filtre
+    int etape = 1;                         // enveloppe : 0 attaque, 1 déclin, 2 maintien
+    float incAtt = 0, incDec = 0, sus = 1;
+    bool inverse = false;
+    double debutPos = 0;
 };
 
 struct Repeat {
@@ -199,7 +207,9 @@ private:
     void nettoyer();
     const Sequence* seqCourante() const;
     void traiterEvenements(float fs);
-    void lancerVoix(const Echantillon* ech, int pad, float vol, float pan, float accord, float deb, float fin, float fs);
+    Voix* lancerVoix(const Echantillon* ech, int pad, float vol, float pan, float accord, float deb, float fin, float fs);
+    bool noteOn(int p) const { return std::lround(params[p][MODE].load()) == 1; }
+    float relache(int p) const { return std::max(0.005f, params[p][REL].load()); }
     void demarrerVoix(const Evenement& e, float fs);
     void relacherPad(int pad, float fs, float duree);
     void arreterInterne(float fs);

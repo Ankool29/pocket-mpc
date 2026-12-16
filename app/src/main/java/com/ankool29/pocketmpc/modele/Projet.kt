@@ -61,12 +61,15 @@ class Projet(private val ctx: Context) {
             "debut" to Moteur.DEBUT, "fin" to Moteur.FIN, "volume" to Moteur.VOLUME,
             "pan" to Moteur.PAN, "accord" to Moteur.ACCORD, "mode" to Moteur.MODE,
             "filtre" to Moteur.FILTRE, "reso" to Moteur.RESO, "envRev" to Moteur.ENV_REV, "envDel" to Moteur.ENV_DEL,
+            "inverse" to Moteur.INVERSE, "groupe" to Moteur.GROUPE, "poly" to Moteur.POLY, "att" to Moteur.ATT,
+            "dec" to Moteur.DEC, "sus" to Moteur.SUS, "rel" to Moteur.REL, "finAccord" to Moteur.FIN_ACCORD,
         )
         val FX_DEFAUT = listOf(0.6f, 0.5f, 72f, 0.35f, 0.8f)
         private val FX_CLES = listOf("taille", "amorti", "delai", "retour", "volume")
         fun nomPad(pad: Int) = "${"ABCD"[pad % PADS_PAR_TRACK / 16]}${pad % 16 + 1}"
         private fun defaut(param: Int) = when (param) {
-            Moteur.FIN, Moteur.VOLUME, Moteur.FILTRE -> 1.0
+            Moteur.FIN, Moteur.VOLUME, Moteur.FILTRE, Moteur.SUS -> 1.0
+            Moteur.REL -> 0.02
             else -> 0.0
         }
     }

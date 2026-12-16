@@ -165,16 +165,21 @@ JNIEXPORT jfloat JNICALL FN(duree)(JNIEnv*, jobject, jint pad) {
     return (e && e->frequence > 0.f) ? (float)e->images / e->frequence : 0.f;
 }
 
-// n paires (min, max) sur tout le son, normalisées pour l'affichage
-JNIEXPORT jfloatArray JNICALL FN(apercu)(JNIEnv* env, jobject, jint pad, jint n) {
+// n paires (min, max) entre les fractions [de, a] du son, normalisées sur la crête de tout le son
+static std::vector<float> apercuPlage(int pad, int n, float de, float jusqua) {
     n = std::max(n, 0);
     std::vector<float> r(2 * n, 0.f);
     auto e = gMoteur.echantillon(pad);
     if (e && e->images > 0 && n > 0) {
         float crete = 0.f;
+        for (int64_t i = 0; i < e->images; i += std::max<int64_t>(1, e->images / 8000))
+            crete = std::max(crete, std::fabs(0.5f * (e->donnees[2 * i] + e->donnees[2 * i + 1])));
+        const int64_t i0 = (int64_t)(std::clamp(de, 0.f, 1.f) * e->images);
+        const int64_t i1 = std::max<int64_t>(i0 + n, (int64_t)(std::clamp(jusqua, 0.f, 1.f) * e->images));
+        const int64_t largeur = i1 - i0;
         for (int k = 0; k < n; ++k) {
-            int64_t a = e->images * k / n;
-            int64_t b = std::max<int64_t>(a + 1, e->images * (k + 1) / n);
+            int64_t a = i0 + largeur * k / n;
+            int64_t b = std::max<int64_t>(a + 1, i0 + largeur * (k + 1) / n);
             int64_t pas = std::max<int64_t>(1, (b - a) / 256);
             float mn = 0.f, mx = 0.f;
             for (int64_t i = a; i < b && i < e->images; i += pas) {
@@ -184,12 +189,16 @@ JNIEXPORT jfloatArray JNICALL FN(apercu)(JNIEnv* env, jobject, jint pad, jint n)
             }
             r[2 * k] = mn;
             r[2 * k + 1] = mx;
-            crete = std::max(crete, std::max(-mn, mx));
         }
         if (crete > 0.f)
-            for (auto& x : r) x /= crete;
+            for (auto& x : r) x = std::clamp(x / crete, -1.f, 1.f);
     }
-    return versJava(env, r);
+    return r;
+}
+
+JNIEXPORT jfloatArray JNICALL FN(apercu)(JNIEnv* env, jobject, jint pad, jint n) { return versJava(env, apercuPlage(pad, n, 0.f, 1.f)); }
+JNIEXPORT jfloatArray JNICALL FN(apercuPlage)(JNIEnv* env, jobject, jint pad, jint n, jfloat de, jfloat a) {
+    return versJava(env, apercuPlage(pad, n, de, a));
 }
 
 // Énergie (RMS) par bloc, pour la détection des transitoires

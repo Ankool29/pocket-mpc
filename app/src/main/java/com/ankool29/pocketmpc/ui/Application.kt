@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
@@ -31,6 +32,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -576,8 +579,8 @@ private fun GrillePads(projet: Projet, etat: EtatUi, modifier: Modifier, jouable
 @Composable
 private fun ColumnScope.PageSecondaire(projet: Projet, etat: EtatUi) {
     EnTete(projet, etat, etat.page.titre, if (etat.page == Page.CHOP) Page.PAD_EDIT else Page.PRINCIPALE)
-    // Les pages qui travaillent sur un pad montrent une petite grille pour le choisir.
-    val avecPads = etat.page == Page.PAD_EDIT || etat.page == Page.PAD_MIX || etat.page == Page.CHOP
+    // Les pages qui travaillent sur un pad montrent le pad choisi en haut, avec un menu de tous les pads.
+    if (etat.page == Page.PAD_EDIT || etat.page == Page.PAD_MIX || etat.page == Page.CHOP) SelecteurPad(projet, etat)
     Box(Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(12.dp)).background(Couleurs.Panneau)) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             when (etat.page) {
@@ -590,10 +593,6 @@ private fun ColumnScope.PageSecondaire(projet: Projet, etat: EtatUi) {
                 else -> Aide("Les modulations arriveront ici.")
             }
         }
-    }
-    if (avecPads) {
-        if (projet.tracks[projet.trackActive].type == 0) Banques(etat)
-        GrillePads(projet, etat, Modifier.fillMaxWidth().aspectRatio(2f), jouable = false)
     }
 }
 
@@ -662,7 +661,123 @@ private fun FormeOnde(pad: Int, version: Int, debut: Float, fin: Float, marqueur
     }
 }
 
-// ---------- Pad Edit (provisoire : reprend l'édition existante) ----------
+// ---------- Choix du pad (menu déroulant avec pré-écoute) ----------
+
+@Composable
+private fun SelecteurPad(projet: Projet, etat: EtatUi) {
+    var ouvert by remember { mutableStateOf(false) }
+    val base = projet.trackActive * Projet.PADS_PAR_TRACK
+    val pad = projet.padChoisi(etat)
+    Box {
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Couleurs.Pad)
+                .border(1.dp, Couleurs.Bord, RoundedCornerShape(12.dp)).clickable { ouvert = true }
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(Projet.nomPad(pad), color = Couleurs.Rouge, fontSize = 22.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+            Text(projet.pads[pad].nom.ifBlank { "Pad vide" }, color = Couleurs.Texte, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f))
+            Text("▾", color = Couleurs.Texte, fontSize = 22.sp)
+        }
+        DropdownMenu(expanded = ouvert, onDismissRequest = { ouvert = false }, modifier = Modifier.background(Couleurs.Panneau).heightIn(max = 520.dp)) {
+            for (b in 0 until 4) {
+                Text("BANQUE ${LETTRES[b]}", color = Couleurs.Rouge, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp))
+                for (i in 0 until 16) {
+                    val p = base + b * 16 + i
+                    DropdownMenuItem(
+                        text = {
+                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Text(Projet.nomPad(p), color = if (p == pad) Couleurs.Rouge else Couleurs.Texte, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, modifier = Modifier.width(44.dp))
+                                Text(projet.pads[p].nom.ifBlank { "—" }, color = if (projet.pads[p].source != null) Couleurs.Texte else Couleurs.Texte2, fontSize = 16.sp)
+                            }
+                        },
+                        onClick = {
+                            etat.padLocal = b * 16 + i
+                            etat.banque = b
+                            ouvert = false
+                            Moteur.jouer(p, 1f) // pré-écoute
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+// ---------- Pad Edit ----------
+
+private val NOMS_MODES = listOf("One-shot", "Note-on", "Toggle")
+
+/** Forme d'onde zoomable : glisser déplace le marqueur S (vert) ou E (rouge) le plus proche. */
+@Composable
+private fun FormeOndeZoom(pad: Int, version: Int, vue: Pair<Float, Float>, debut: Float, fin: Float, deplacer: (Int, Float) -> Unit) {
+    val pics = remember(pad, version, vue) { Moteur.apercuPlage(pad, 300, vue.first, vue.second) }
+    val deb by rememberUpdatedState(debut)
+    val fn by rememberUpdatedState(fin)
+    val vueActuelle by rememberUpdatedState(vue)
+    val dep by rememberUpdatedState(deplacer)
+    Canvas(
+        Modifier.fillMaxWidth().height(170.dp).clip(RoundedCornerShape(8.dp)).background(Color.Black)
+            .pointerInput(pad, version) {
+                var poignee = 0
+                detectDragGestures(
+                    onDragStart = { o ->
+                        val (a, b) = vueActuelle
+                        val x = a + o.x / size.width * (b - a)
+                        poignee = if (abs(x - deb) < abs(x - fn)) 0 else 1
+                    },
+                    onDragEnd = { Moteur.jouer(pad, 1f) },
+                    onDrag = { c, _ ->
+                        val (a, b) = vueActuelle
+                        dep(poignee, (a + c.position.x / size.width * (b - a)).coerceIn(0f, 1f))
+                        c.consume()
+                    },
+                )
+            },
+    ) {
+        val n = pics.size / 2
+        if (n == 0) return@Canvas
+        val w = size.width
+        val h = size.height
+        val (a, b) = vue
+        fun x(f: Float) = (f - a) / (b - a) * w
+        val milieu = h / 2
+        val largeur = w / n
+        for (i in 0 until n) {
+            val xi = i * largeur + largeur / 2
+            drawLine(Couleurs.Onde, Offset(xi, milieu - pics[2 * i + 1] * milieu * 0.9f), Offset(xi, milieu - pics[2 * i] * milieu * 0.9f + 1f), maxOf(1f, largeur * 0.8f))
+        }
+        val xs = x(debut)
+        val xe = x(fin)
+        if (xs > 0f) drawRect(Color.Black.copy(alpha = 0.6f), Offset.Zero, Size(xs.coerceAtMost(w), h))
+        if (xe < w) drawRect(Color.Black.copy(alpha = 0.6f), Offset(xe.coerceAtLeast(0f), 0f), Size(w - xe.coerceAtLeast(0f), h))
+        // Marqueurs façon MPC : drapeau vert en haut (S), rouge en bas (E)
+        drawLine(Couleurs.Vert, Offset(xs, 0f), Offset(xs, h), 4f)
+        drawRect(Couleurs.Vert, Offset(xs, 0f), Size(36f, 36f))
+        drawLine(Couleurs.Rouge, Offset(xe, 0f), Offset(xe, h), 4f)
+        drawRect(Couleurs.Rouge, Offset(xe - 36f, h - 36f), Size(36f, 36f))
+    }
+}
+
+/** Dessin de l'enveloppe de volume (attaque, déclin, maintien, relâchement). */
+@Composable
+private fun DessinEnveloppe(att: Float, dec: Float, sus: Float, rel: Float) {
+    Canvas(Modifier.fillMaxWidth().height(110.dp).clip(RoundedCornerShape(8.dp)).background(Color.Black).padding(8.dp)) {
+        val tenue = 0.4f
+        val total = (att + dec + tenue + rel).coerceAtLeast(0.01f)
+        val w = size.width
+        val h = size.height
+        val x1 = att / total * w
+        val x2 = x1 + dec / total * w
+        val x3 = x2 + tenue / total * w
+        val ys = h * (1f - sus)
+        val pts = listOf(Offset(0f, h), Offset(x1, 0f), Offset(x2, ys), Offset(x3, ys), Offset(w, h))
+        for (i in 0 until pts.size - 1) drawLine(Couleurs.Rouge, pts[i], pts[i + 1], 5f)
+        for (p in pts.subList(1, 4)) drawCircle(Couleurs.Texte, 8f, p)
+    }
+}
+
+private fun secondes(s: Float) = if (s < 1f) "${(s * 1000).roundToInt()} ms" else "%.2f s".format(s)
 
 @Composable
 private fun PagePadEdit(projet: Projet, etat: EtatUi) {
@@ -684,50 +799,95 @@ private fun PagePadEdit(projet: Projet, etat: EtatUi) {
             }
         }
     }
-    val debut = remember(pad, v) { mutableFloatStateOf(Moteur.lire(pad, Moteur.DEBUT)) }
-    val fin = remember(pad, v) { mutableFloatStateOf(Moteur.lire(pad, Moteur.FIN)) }
-    var mode by remember(pad, v) { mutableIntStateOf(Moteur.lire(pad, Moteur.MODE).roundToInt()) }
+    val p = remember(pad, v) { mutableStateListOf(*Array(Moteur.NB_PARAMS) { Moteur.lire(pad, it) }) }
+    fun regler(i: Int, x: Float) {
+        p[i] = x
+        Moteur.regler(pad, i, x)
+    }
+    var onglet by remember { mutableIntStateOf(0) }
+    var vue by remember(pad, v) { mutableStateOf(0f to 1f) }
+    val duree = Moteur.duree(pad)
+    val vide = projet.pads[pad].source == null
+    fun fenetre(m: Float): Pair<Float, Float> {
+        val a = (m - 0.02f).coerceIn(0f, 0.96f)
+        return a to a + 0.04f
+    }
 
-    Text("PAD ${Projet.nomPad(pad)} · ${projet.pads[pad].nom.ifBlank { "vide" }}", color = Couleurs.Texte, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-    Aide("Durée %.2f s. Touche un pad en bas pour le choisir.".format(Moteur.duree(pad)))
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Bouton(if (chargement) "Chargement…" else "Charger un son", Modifier.weight(1.4f), couleur = Couleurs.RougeSombre, active = !chargement) {
+        Bouton(if (chargement) "Chargement…" else if (vide) "Charger un son" else "Remplacer", Modifier.weight(1.4f), couleur = Couleurs.RougeSombre, active = !chargement) {
             lanceur.launch(arrayOf("audio/*"))
         }
-        Bouton("Chop", Modifier.weight(0.8f), active = projet.pads[pad].source != null) { etat.page = Page.CHOP }
-        Bouton("Vider", Modifier.weight(0.8f)) { projet.vider(pad) }
+        Bouton("Chop", Modifier.weight(0.8f), active = !vide) { etat.page = Page.CHOP }
+        Bouton("Vider", Modifier.weight(0.8f), active = !vide) { projet.vider(pad) }
     }
-    FormeOnde(
-        pad, v, debut.floatValue, fin.floatValue, emptyList(),
-        Modifier.pointerInput(pad, v) {
-            var poignee = 0
-            detectDragGestures(
-                onDragStart = { o ->
-                    val x = o.x / size.width
-                    poignee = if (abs(x - debut.floatValue) < abs(x - fin.floatValue)) 0 else 1
-                },
-                onDragEnd = { Moteur.jouer(pad, 1f) },
-                onDrag = { c, _ ->
-                    val x = (c.position.x / size.width).coerceIn(0f, 1f)
-                    if (poignee == 0) {
-                        debut.floatValue = minOf(x, fin.floatValue - 0.001f).coerceAtLeast(0f)
-                        Moteur.regler(pad, Moteur.DEBUT, debut.floatValue)
-                    } else {
-                        fin.floatValue = maxOf(x, debut.floatValue + 0.001f).coerceAtMost(1f)
-                        Moteur.regler(pad, Moteur.FIN, fin.floatValue)
-                    }
-                    c.consume()
+    if (vide) {
+        Aide("Ce pad est vide. Charge un son (WAV, MP3, FLAC…) depuis ton téléphone.")
+        return
+    }
+    FormeOndeZoom(pad, v, vue, p[Moteur.DEBUT], p[Moteur.FIN]) { quel, x ->
+        if (quel == 0) regler(Moteur.DEBUT, minOf(x, p[Moteur.FIN] - 0.0005f)) else regler(Moteur.FIN, maxOf(x, p[Moteur.DEBUT] + 0.0005f))
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Choix("Tout", vue == 0f to 1f, Modifier.weight(1f), taille = 14) { vue = 0f to 1f }
+        Choix("Zoom S", false, Modifier.weight(1f), couleur = Couleurs.Vert, taille = 14) { vue = fenetre(p[Moteur.DEBUT]) }
+        Choix("Zoom E", false, Modifier.weight(1f), taille = 14) { vue = fenetre(p[Moteur.FIN]) }
+        Bouton("▶", Modifier.width(56.dp), couleur = Couleurs.RougeSombre) { Moteur.jouer(pad, 1f) }
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf("SON", "LECTURE", "ENVELOPPE").forEachIndexed { i, t -> Choix(t, onglet == i, Modifier.weight(1f), taille = 13) { onglet = i } }
+    }
+    when (onglet) {
+        0 -> {
+            // Les barres Début/Fin couvrent la zone affichée : zoomer rend le réglage plus fin.
+            val plage = vue.first..vue.second
+            Reglage("Début (S)", p[Moteur.DEBUT].coerceIn(plage), plage, "%.3f s".format(p[Moteur.DEBUT] * duree), vue.first) {
+                regler(Moteur.DEBUT, minOf(it, p[Moteur.FIN] - 0.0005f))
+            }
+            Reglage("Fin (E)", p[Moteur.FIN].coerceIn(plage), plage, "%.3f s".format(p[Moteur.FIN] * duree), vue.second) {
+                regler(Moteur.FIN, maxOf(it, p[Moteur.DEBUT] + 0.0005f))
+            }
+            Reglage("Accord", p[Moteur.ACCORD], -36f..36f, "%+d demi-tons".format(p[Moteur.ACCORD].roundToInt()), 0f, entier = true) { regler(Moteur.ACCORD, it) }
+            Reglage("Accord fin", p[Moteur.FIN_ACCORD], -100f..100f, "%+d ct".format(p[Moteur.FIN_ACCORD].roundToInt()), 0f, entier = true) { regler(Moteur.FIN_ACCORD, it) }
+            Choix("◀ Lecture inversée", p[Moteur.INVERSE] >= 0.5f, Modifier.fillMaxWidth()) { regler(Moteur.INVERSE, if (p[Moteur.INVERSE] >= 0.5f) 0f else 1f) }
+            Aide("Durée du son : %.2f s. Glisse sur la forme d'onde ou sur les barres ; double-tape une barre pour sa valeur par défaut.".format(duree))
+        }
+        1 -> {
+            Titre("Façon de jouer")
+            val mode = p[Moteur.MODE].roundToInt()
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                NOMS_MODES.forEachIndexed { i, nom -> Choix(nom, mode == i, Modifier.weight(1f), taille = 14) { regler(Moteur.MODE, i.toFloat()) } }
+            }
+            Aide(
+                when (mode) {
+                    0 -> "One-shot : le son se joue en entier, même si tu lâches le pad."
+                    1 -> "Note-on : le son joue tant que tu tiens le pad, puis s'éteint (relâchement)."
+                    else -> "Toggle : une frappe lance le son, la frappe suivante l'arrête."
                 },
             )
-        },
-    )
-    Aide("Glisse le début (vert) ou la fin (rouge) ; le son est rejoué quand tu lâches.")
-    Titre("Façon de jouer")
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Choix("One-shot", mode == 0, Modifier.weight(1f)) { mode = 0; Moteur.regler(pad, Moteur.MODE, 0f) }
-        Choix("Note-on", mode == 1, Modifier.weight(1f)) { mode = 1; Moteur.regler(pad, Moteur.MODE, 1f) }
+            Titre("Polyphonie du pad")
+            val mono = p[Moteur.POLY] >= 0.5f
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Choix("Poly", !mono, Modifier.weight(1f)) { regler(Moteur.POLY, 0f) }
+                Choix("Mono", mono, Modifier.weight(1f)) { regler(Moteur.POLY, 1f) }
+            }
+            Aide(if (mono) "Mono : une nouvelle frappe coupe le son précédent de ce pad." else "Poly : les frappes se superposent.")
+            Titre("Groupe mute")
+            val groupe = p[Moteur.GROUPE].roundToInt()
+            Ligne {
+                Choix("Aucun", groupe == 0, taille = 14) { regler(Moteur.GROUPE, 0f) }
+                for (g in 1..8) Choix("$g", groupe == g, taille = 14) { regler(Moteur.GROUPE, g.toFloat()) }
+            }
+            Aide("Les pads d'un même groupe se coupent entre eux, par exemple charley fermé et charley ouvert.")
+        }
+        else -> {
+            DessinEnveloppe(p[Moteur.ATT], p[Moteur.DEC], p[Moteur.SUS], p[Moteur.REL])
+            Reglage("Attaque", p[Moteur.ATT], 0f..2f, secondes(p[Moteur.ATT]), 0f) { regler(Moteur.ATT, it) }
+            Reglage("Déclin", p[Moteur.DEC], 0f..2f, secondes(p[Moteur.DEC]), 0f) { regler(Moteur.DEC, it) }
+            Reglage("Maintien", p[Moteur.SUS], 0f..1f, pourcent(p[Moteur.SUS]), 1f) { regler(Moteur.SUS, it) }
+            Reglage("Relâchement", p[Moteur.REL], 0.005f..3f, secondes(p[Moteur.REL]), 0.02f) { regler(Moteur.REL, it) }
+            Aide("Astuce : maintien à 0 % avec un déclin court raccourcit un son (grosse caisse plus sèche). Le relâchement sert en Note-on et en Toggle.")
+        }
     }
-    Aide(if (mode == 0) "One-shot : le son se joue en entier." else "Note-on : le son s'arrête quand tu lèves le doigt.")
 }
 
 // ---------- Chop ----------
@@ -737,7 +897,7 @@ private fun PageChop(projet: Projet, etat: EtatUi) {
     val pad = projet.padChoisi(etat)
     val v = projet.version
     if (projet.pads[pad].source == null) {
-        Aide("Touche d'abord un pad qui contient un son.")
+        Aide("Choisis d'abord un pad qui contient un son.")
         return
     }
     var mode by remember { mutableIntStateOf(0) }
@@ -803,7 +963,7 @@ private fun PageChop(projet: Projet, etat: EtatUi) {
 private fun PagePadMix(projet: Projet, etat: EtatUi) {
     val pad = projet.padChoisi(etat)
     val v = projet.version
-    val valeurs = remember(pad, v) { mutableStateListOf(*Array(10) { Moteur.lire(pad, it) }) }
+    val valeurs = remember(pad, v) { mutableStateListOf(*Array(Moteur.NB_PARAMS) { Moteur.lire(pad, it) }) }
     fun regler(p: Int, x: Float) {
         valeurs[p] = x
         Moteur.regler(pad, p, x)

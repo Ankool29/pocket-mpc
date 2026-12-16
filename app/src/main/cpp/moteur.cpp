@@ -4,7 +4,10 @@
 
 namespace pm {
 
-static float valeurParDefaut(int k) { return (k == FIN || k == VOLUME || k == FILTRE) ? 1.f : 0.f; }
+static float valeurParDefaut(int k) {
+    if (k == FIN || k == VOLUME || k == FILTRE || k == SUS) return 1.f;
+    return k == REL ? 0.02f : 0.f;
+}
 static int64_t modulo(int64_t a, int64_t b) { int64_t r = a % b; return r < 0 ? r + b : r; }
 
 // ---------- Réverbe ----------
@@ -73,7 +76,7 @@ void Moteur::jouer(int pad, float velocite, float debut, float fin, float accord
 }
 
 void Moteur::relacher(int pad) {
-    if (valide(pad) && params[pad][MODE].load() >= 0.5f) pousser({RELACHER, pad, 0.f, -1.f, -1.f});  // Note-on seulement
+    if (valide(pad) && noteOn(pad)) pousser({RELACHER, pad, 0.f, -1.f, -1.f});  // Note-on seulement
 }
 
 void Moteur::toutCouper() { pousser({TOUT_COUPER, -1, 0.f, -1.f, -1.f}); }
@@ -235,11 +238,11 @@ bool Moteur::voixActives() const {
     return false;
 }
 
-void Moteur::lancerVoix(const Echantillon* ech, int pad, float vol, float pan, float accord, float deb, float fin, float fs) {
-    if (!ech || ech->images < 2) return;
+Voix* Moteur::lancerVoix(const Echantillon* ech, int pad, float vol, float pan, float accord, float deb, float fin, float fs) {
+    if (!ech || ech->images < 2) return nullptr;
     deb = std::clamp(deb, 0.f, 1.f);
     fin = std::clamp(fin, 0.f, 1.f);
-    if (fin <= deb) return;
+    if (fin <= deb) return nullptr;
     Voix* v = nullptr;
     for (auto& c : voix)
         if (!c.active) { v = &c; break; }
@@ -262,24 +265,61 @@ void Moteur::lancerVoix(const Echantillon* ech, int pad, float vol, float pan, f
     v->pente = 0.f;
     v->relachee = false;
     v->s1[0] = v->s1[1] = v->s2[0] = v->s2[1] = 0.f;
+    v->etape = 1;
+    v->incAtt = 0.f;
+    v->incDec = 1.f;
+    v->sus = 1.f;
+    v->inverse = false;
+    v->debutPos = deb * dernier;
     v->age = ++horloge;
     v->active = true;
+    return v;
 }
 
 void Moteur::demarrerVoix(const Evenement& e, float fs) {
     const int p = e.pad;
+    if (std::lround(params[p][MODE].load()) == 2) {  // Toggle : une frappe lance, la suivante arrête
+        for (auto& v : voix)
+            if (v.active && v.pad == p && !v.relachee) { relacherPad(p, fs, relache(p)); return; }
+    }
+    if (params[p][POLY].load() >= 0.5f) relacherPad(p, fs, 0.005f);  // mono : coupe le son précédent du pad
+    const long groupe = std::lround(params[p][GROUPE].load());
+    if (groupe > 0) {  // groupe mute : coupe les autres pads du groupe dans la même track
+        const int track = p / PADS_PAR_TRACK;
+        for (auto& v : voix)
+            if (v.active && !v.relachee && v.pad >= 0 && v.pad != p && v.pad / PADS_PAR_TRACK == track &&
+                std::lround(params[v.pad][GROUPE].load()) == groupe) {
+                v.relachee = true;
+                v.pente = std::max(v.env, 1e-4f) / (0.005f * fs);
+            }
+    }
     float deb = e.debut >= 0.f ? e.debut : params[p][DEBUT].load();
     float fin = e.fin >= 0.f ? e.fin : params[p][FIN].load();
     float vol = params[p][VOLUME].load() * std::clamp(e.valeur, 0.f, 1.f);
-    lancerVoix(actifs[p].load(std::memory_order_acquire), p, vol, params[p][PAN].load(),
-               params[p][ACCORD].load() + e.accord, deb, fin, fs);
+    Voix* v = lancerVoix(actifs[p].load(std::memory_order_acquire), p, vol, params[p][PAN].load(),
+                         params[p][ACCORD].load() + params[p][FIN_ACCORD].load() / 100.f + e.accord, deb, fin, fs);
+    if (!v) return;
+    // Enveloppe de volume
+    const float att = params[p][ATT].load(), dec = params[p][DEC].load();
+    v->sus = std::clamp(params[p][SUS].load(), 0.f, 1.f);
+    v->incDec = dec > 0.f ? (1.f - v->sus) / (dec * fs) : 1.f;
+    if (att > 0.f) {
+        v->env = 0.f;
+        v->etape = 0;
+        v->incAtt = 1.f / (att * fs);
+    }
+    if (params[p][INVERSE].load() >= 0.5f) {  // lecture à l'envers, de la fin vers le début
+        v->inverse = true;
+        v->pos = v->fin - 1e-6;
+        v->pas = -v->pas;
+    }
 }
 
 void Moteur::relacherPad(int pad, float fs, float duree) {
     for (auto& v : voix)
         if (v.active && v.pad == pad && !v.relachee) {
             v.relachee = true;
-            v.pente = 1.f / (duree * fs);
+            v.pente = std::max(v.env, 1e-4f) / (duree * fs);
         }
 }
 
@@ -292,7 +332,7 @@ bool Moteur::repeatsActifs() const {
 void Moteur::arreterInterne(float fs) {
     lecture = false;
     for (int p = 0; p < NB_PADS; ++p)
-        if (relacheA[p] >= 0) { relacherPad(p, fs, 0.015f); relacheA[p] = -1; }
+        if (relacheA[p] >= 0) { relacherPad(p, fs, relache(p)); relacheA[p] = -1; }
 }
 
 void Moteur::traiterEvenements(float fs) {
@@ -306,7 +346,7 @@ void Moteur::traiterEvenements(float fs) {
                     frappes.pousser({(int32_t)std::floor(posTicks), e.pad, e.valeur, tour, e.accord, 0, seqActive});
                 break;
             case RELACHER:
-                relacherPad(e.pad, fs, 0.015f);
+                relacherPad(e.pad, fs, relache(e.pad));
                 if (enregistre) frappes.pousser({(int32_t)std::floor(posTicks), e.pad, -1.f, tour, 0.f, 0, seqActive});
                 break;
             case COUPER_PAD:  // le son va être libéré : coupure immédiate
@@ -376,7 +416,7 @@ void Moteur::declencherRepeats(int64_t t, float fs, bool enregistre) {
     for (const auto& r : repeats) {
         if (!r.actif) continue;
         demarrerVoix({JOUER, r.pad, r.velocite, -1.f, -1.f, r.accord, 0}, fs);
-        if (params[r.pad][MODE].load() >= 0.5f) relacheA[r.pad] = ticksAbs + std::max<int64_t>(1, g / 2);
+        if (noteOn(r.pad)) relacheA[r.pad] = ticksAbs + std::max<int64_t>(1, g / 2);
         if (enregistre) frappes.pousser({(int32_t)t, r.pad, r.velocite, tour, r.accord, 1, seqActive});
     }
 }
@@ -385,7 +425,7 @@ void Moteur::declencherRepeats(int64_t t, float fs, bool enregistre) {
 void Moteur::avancerTick(float fs) {
     ++ticksAbs;
     for (int p = 0; p < NB_PADS; ++p)
-        if (relacheA[p] >= 0 && ticksAbs >= relacheA[p]) { relacherPad(p, fs, 0.015f); relacheA[p] = -1; }
+        if (relacheA[p] >= 0 && ticksAbs >= relacheA[p]) { relacherPad(p, fs, relache(p)); relacheA[p] = -1; }
 }
 
 // Un tick de séquence vient d'être atteint.
@@ -405,7 +445,7 @@ void Moteur::tick(int64_t t, float fs) {
     for (; it != s->notes.end() && it->tick == t; ++it) {
         if (it->sauterTour == tour || !valide(it->pad)) continue;
         demarrerVoix({JOUER, it->pad, it->velocite, -1.f, -1.f, it->accord, 0}, fs);
-        if (params[it->pad][MODE].load() >= 0.5f && it->longueur > 0) relacheA[it->pad] = ticksAbs + it->longueur;
+        if (noteOn(it->pad) && it->longueur > 0) relacheA[it->pad] = ticksAbs + it->longueur;
     }
 }
 
@@ -433,10 +473,20 @@ void Moteur::mixer(float* out, float* rev, float* del, int n, float fs) {
         }
         const float* d = v.ech->donnees.data();
         for (int i = 0; i < n; ++i) {
-            if (v.pos >= v.fin) { v.active = false; break; }
+            if (v.inverse ? v.pos <= v.debutPos : v.pos >= v.fin) { v.active = false; break; }
             if (v.relachee) {
                 v.env -= v.pente;
                 if (v.env <= 0.f) { v.active = false; break; }
+            } else if (v.etape == 0) {
+                v.env += v.incAtt;
+                if (v.env >= 1.f) { v.env = 1.f; v.etape = 1; }
+            } else if (v.etape == 1) {
+                v.env -= v.incDec;
+                if (v.env <= v.sus) {
+                    v.env = v.sus;
+                    v.etape = 2;
+                    if (v.sus <= 0.f) { v.active = false; break; }  // maintien à zéro : le son s'arrête
+                }
             }
             int64_t k = (int64_t)v.pos;
             float f = (float)(v.pos - (double)k);
