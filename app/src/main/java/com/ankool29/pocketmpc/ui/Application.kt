@@ -278,6 +278,7 @@ private fun MenuLateral(projet: Projet, etat: EtatUi, aller: (Page) -> Unit) {
             Entree("⌂", "Principal", "Séquence, track, transport", Page.PRINCIPALE)
             Titre("Écrans")
             Entree("≡", "Mixer", "Les 8 tracks côte à côte", Page.MIXER)
+            Entree("M", "Mute", "Couper tracks et pads en grille", Page.MUTE)
             Entree("▤", "Song", "Séquences et Song", Page.SEQUENCES)
             Entree("◎", "Mod", "16 encodeurs façon E16", Page.MOD)
             Entree("✎", "Édit track", "Nom et type de la track", Page.EDIT)
@@ -372,8 +373,8 @@ private fun ColumnScope.PagePrincipale(projet: Projet, etat: EtatUi) {
                 Choix("SOLO", track.solo, Modifier.weight(1f).fillMaxHeight(), couleur = Color(0xFF2F8FE0), taille = 14) { track.solo = !track.solo; projet.appliquerMix() }
                 Choix("REC", track.arme, Modifier.weight(1f).fillMaxHeight(), taille = 14) { track.arme = !track.arme }
             }
-            val boutons = listOf("PADS" to Page.PADS, "MUTE" to Page.MUTE, "FX" to Page.FX, (if (projet.tracks[projet.trackActive].type == 1) "SYNTH" to Page.SYNTH else "PAD EDIT" to Page.PAD_EDIT), "PAD MIX" to Page.PAD_MIX)
-            for (ligne in boutons.chunked(3)) {
+            val boutons = listOf("PADS" to Page.PADS, "FX" to Page.FX, (if (projet.tracks[projet.trackActive].type == 1) "SYNTH" to Page.SYNTH else "PAD EDIT" to Page.PAD_EDIT), "PAD MIX" to Page.PAD_MIX)
+            for (ligne in boutons.chunked(2)) {
                 Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for ((nom, page) in ligne) {
                         Bouton(nom, Modifier.weight(1f).fillMaxHeight(), couleur = if (page == Page.PADS) Couleurs.RougeSombre else Couleurs.Pad, taille = 15) { etat.page = page }
