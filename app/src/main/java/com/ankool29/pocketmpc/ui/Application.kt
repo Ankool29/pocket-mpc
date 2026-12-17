@@ -1074,7 +1074,11 @@ class EtatOxi {
     var piste by mutableStateOf(false) // réglages de la rangée / piste sur l'écran
     var ligneMenu by mutableIntStateOf(0)
     var fin by mutableStateOf(false) // FIN : le prochain pas touché devient le dernier
-    var copie by mutableStateOf(false) // COPIER : 1er pas touché = source, les suivants = destinations
+    var copie by mutableStateOf(false) // COPY : 1er pas touché = source, les suivants = destinations
+    var init by mutableStateOf(false) // INIT : le pas touché devient le premier (rotation)
+    var mute by mutableStateOf(false) // MUTE : les boutons 1-8 coupent les tracks, les rangées coupent les pads
+    var suivre by mutableStateOf(true) // la page suit la lecture
+    var pageEnc by mutableIntStateOf(0) // STEP : 0 = PROB VEL GATE REP, 1 = OCT DÉCAL SCROLL
     var presse: List<Note>? = null
     var effacer = 0L
     val angles = FloatArray(4)
@@ -1156,7 +1160,7 @@ private fun PageSequenceurOxi(projet: Projet, etat: EtatUi) {
             add(Triple("ACCORD", Gammes.typesAccord(tr.gamme).let { it[tr.typeAccord.coerceIn(0, it.lastIndex)] }, { d: Int -> tr.typeAccord = (tr.typeAccord + d).mod(Gammes.typesAccord(tr.gamme).size) }))
         }
     }
-    val encNoms = if (o.piste) listOf("LIGNE", "VALEUR", "VALEUR", "VALEUR") else if (o.shift) listOf("OCT", "DÉCAL", "—", "—") else listOf("PROB", "VEL", "GATE", "REP")
+    val encNoms = if (o.piste) listOf("LIGNE", "VALEUR", "VALEUR", "VALEUR") else if (o.pageEnc == 1) listOf("OCT", "DÉCAL", "SCROLL", "—") else listOf("PROB", "VEL", "GATE", "REP")
     fun tourner(e: Int, d: Int) {
         o.angles[e] += d * 18f
         if (o.piste) {
@@ -1165,7 +1169,8 @@ private fun PageSequenceurOxi(projet: Projet, etat: EtatUi) {
             o.versionLocale++
             return
         }
-        if (o.shift) when (e) {
+        if (o.pageEnc == 1) when (e) {
+            2 -> if (kg) o.decal += d else o.groupe = (o.groupe - d).coerceIn(0, 7)
             0 -> if (o.choisi != null && kg) changer(false) { it.copy(accord = it.accord + 12f * d) } else if (kg) etat.octave = (etat.octave + d).coerceIn(-3, 3)
             1 -> o.choisi?.let { (pad, st) -> val p = ligneDe(pad).pas; changer(false) { n -> n.copy(tick = (n.tick + d * maxOf(1, p / 12)).coerceIn(st * p - p * 45 / 100, st * p + p * 45 / 100)) } }
         } else when (e) {
@@ -1177,200 +1182,289 @@ private fun PageSequenceurOxi(projet: Projet, etat: EtatUi) {
         o.versionLocale++
     }
 
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        // --- Haut : retour, écran OLED, 4 encodeurs
-        Row(Modifier.fillMaxWidth().height(76.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)).background(Couleurs.Entete).clickable { etat.page = Page.PRINCIPALE }, contentAlignment = Alignment.Center) {
-                Text("←", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+    val ctxOxi = LocalContext.current
+    fun info(txt: String) = Toast.makeText(ctxOxi, txt, Toast.LENGTH_SHORT).show()
+    fun fermerModes() { o.piste = false; o.barre = null; o.fin = false; o.copie = false; o.init = false; o.mute = false }
+    fun aleatoire() {
+        val rnd = java.util.Random()
+        maj {
+            notes.removeAll { it.pad == padRangee && pasDe(it.tick, lr.pas) < lr.n }
+            for (st in 0 until lr.n) {
+                if (!kg) { if (rnd.nextFloat() < 0.3f) notes.add(Note(st * lr.pas, padRangee, 0.5f + 0.5f * rnd.nextFloat(), lr.pas)) }
+                else if (rnd.nextFloat() < 0.5f) {
+                    val r = rnd.nextInt(8)
+                    if (mode == 3) accordDe(r).forEach { notes.add(Note(st * lr.pas, padRangee, 0.8f, lr.pas, -1, it)) }
+                    else notes.add(Note(st * lr.pas, padRangee, 0.6f + 0.4f * rnd.nextFloat(), lr.pas, -1, rangee(r).second))
+                }
             }
+        }
+    }
+    /** GEN : ajoute un coup réparti à l'euclidienne sur la rangée (k coups sur n pas). */
+    fun euclide() {
+        val ici = s.notes.filter { it.pad == padRangee && pasDe(it.tick, lr.pas) < lr.n }
+        val k = (ici.map { pasDe(it.tick, lr.pas) }.toSet().size + 1) % (lr.n + 1)
+        val acc = ici.firstOrNull()?.accord ?: rangee(7).second
+        maj {
+            notes.removeAll { it.pad == padRangee && pasDe(it.tick, lr.pas) < lr.n }
+            for (i in 0 until lr.n) if (k > 0 && (i * k) / lr.n != ((i - 1) * k).floorDiv(lr.n)) notes.add(Note(i * lr.pas, padRangee, 0.8f, lr.pas, -1, if (kg) acc else 0f))
+        }
+        info("GEN : euclidien $k / ${lr.n}")
+    }
+    // Page qui suit la lecture
+    if (o.suivre && etat.lecture && etat.tick >= 0 && padRangee !in s.lignes) {
+        val pj = (etat.tick / lr.pas / 16).toInt().coerceIn(0, 3)
+        if (pj != o.page) o.page = pj
+    }
+
+    Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        // ===== Partie gauche : OLED, 4 encodeurs, matrice de boutons (comme sur l'OXI One MKII)
+        Column(Modifier.width(282.dp).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             val lignesOled: List<Pair<String, Color>> = buildList {
-                val info = (if (kg) "${tr.nom} · ${MODES_OXI[mode]}" else "${tr.nom} · MULTITRACK") + "   " + (if (etat.lecture) "▶" else "■") + " ${s.bpm.roundToInt()} BPM   P${o.page + 1}/4"
-                add(info to Couleurs.Cyan)
+                add(((if (kg) "${tr.nom} ${MODES_OXI[mode]}" else "${tr.nom} MULTI") + " " + (if (etat.lecture) "▶" else "■") + " ${s.bpm.roundToInt()}  P${o.page + 1}" + if (o.shift) " ⇧" else "") to Couleurs.Cyan)
                 when {
                     o.piste -> {
                         val top = (o.ligneMenu - 1).coerceIn(0, maxOf(0, menu.size - 2))
-                        for (i in top until minOf(top + 2, menu.size)) add(("${if (i == o.ligneMenu) "▸" else " "} ${menu[i].first.padEnd(9)} ${menu[i].second}") to if (i == o.ligneMenu) Color.White else Couleurs.Texte2)
+                        for (i in top until minOf(top + 2, menu.size)) add(("${if (i == o.ligneMenu) "▸" else " "}${menu[i].first.padEnd(9)}${menu[i].second}") to if (i == o.ligneMenu) Color.White else Couleurs.Texte2)
                     }
-                    o.fin -> add("FIN : touche le dernier pas de la rangée" to Couleurs.Jaune)
-                    o.copie -> add((if (o.presse == null) "COPIER : touche le pas à copier" else "COLLER : touche les pas de destination") to Couleurs.Jaune)
-                    o.barre != null -> add(("BARRES " + mapOf('p' to "PROBABILITÉ", 'v' to "VÉLOCITÉ", 'g' to "DURÉE", 'r' to "RATCHET")[o.barre] + " : touche la hauteur") to Couleurs.Jaune)
+                    o.fin -> add("END : touche le dernier pas" to Couleurs.Jaune)
+                    o.init -> add("INIT : touche le 1er pas" to Couleurs.Jaune)
+                    o.mute -> add("MUTE : 1-8 ou une rangée" to Couleurs.Jaune)
+                    o.copie -> add((if (o.presse == null) "COPY : touche le pas source" else "PASTE : touche les pas cibles") to Couleurs.Jaune)
+                    o.barre != null -> add(("BARRES " + mapOf('p' to "PROB", 'v' to "VEL", 'g' to "GATE", 'r' to "REP")[o.barre]) to Couleurs.Jaune)
                     o.choisi != null -> {
                         val (pad, st) = o.choisi!!
                         val n = auPas(pad, st).firstOrNull()
-                        if (n == null) o.choisi = null else {
+                        if (n != null) {
                             val p = ligneDe(pad).pas
-                            add("PAS ${st + 1}  ${if (kg) Gammes.nomNote(n.accord) else Projet.nomPad(pad)}" to Color.White)
-                            val gate = "%.1f".format(n.longueur.toFloat() / p)
                             val dec = ((n.tick - st * p) * 100f / p).roundToInt()
-                            add("PROB ${(n.proba * 100).roundToInt()} %  VEL ${(n.velocite * 127).roundToInt()}  GATE $gate  REP ${n.ratchet}  DÉC ${if (dec >= 0) "+" else ""}$dec %" to Couleurs.Jaune)
+                            add("PAS ${st + 1} ${if (kg) Gammes.nomNote(n.accord) else Projet.nomPad(pad)}  GATE ${"%.1f".format(n.longueur.toFloat() / p)}" to Color.White)
+                            add("P${(n.proba * 100).roundToInt()} V${(n.velocite * 127).roundToInt()} R${n.ratchet} D${if (dec >= 0) "+" else ""}$dec" to Couleurs.Jaune)
                         }
                     }
                     else -> {
-                        add((if (kg) "PISTE ${tr.nom}" else "RANGÉE ${Projet.nomPad(padRangee)} ${projet.pads[padRangee].nom}") + "   ${lr.n} pas · ${PAS_OXI.firstOrNull { it.first == lr.pas }?.second ?: "1/16"} · ${SENS_OXI[lr.sens.coerceIn(0, 3)]}" to Couleurs.Texte)
-                        add("Toucher : poser · appui long : tenir un pas · encodeur touché : barres" to Couleurs.Texte2)
+                        add((if (kg) "Rangée ${Gammes.nomNote(rangee(o.rangee).second)}" else "${Projet.nomPad(padRangee)} ${projet.pads[padRangee].nom}") to Couleurs.Texte)
+                        add("${lr.n} pas ${PAS_OXI.firstOrNull { it.first == lr.pas }?.second ?: "1/16"} ${SENS_OXI[lr.sens.coerceIn(0, 3)]}" to Couleurs.Texte2)
                     }
                 }
             }
-            Column(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(6.dp)).background(Color.Black).padding(horizontal = 10.dp, vertical = 5.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                for ((txt, c) in lignesOled.take(3)) Text(txt, color = c, fontSize = 12.sp, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Column(Modifier.fillMaxWidth().height(58.dp).clip(RoundedCornerShape(6.dp)).background(Color.Black).padding(horizontal = 8.dp, vertical = 3.dp)) {
+                for ((txt, c) in lignesOled.take(3)) Text(txt, color = c, fontSize = 11.sp, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            for (e in 0 until 4) {
-                val barreE = if (o.piste || o.shift) null else "pvgr"[e]
-                EncodeurOxi(encNoms[e], o.angles[e], barreE != null && o.barre == barreE, debut = { projet.memoriserPourAnnuler() }, tourner = { d -> tourner(e, d) }) {
-                    if (barreE != null) o.barre = if (o.barre == barreE) null else barreE
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                for (e in 0 until 4) {
+                    val barreE = if (o.piste || o.pageEnc == 1) null else "pvgr"[e]
+                    EncodeurOxi(encNoms[e], o.angles[e], barreE != null && o.barre == barreE, debut = { projet.memoriserPourAnnuler() }, tourner = { d -> tourner(e, d) }) {
+                        if (barreE != null) o.barre = if (o.barre == barreE) null else barreE
+                    }
                 }
+            }
+            /** Bouton de la matrice : nom, et seconde fonction (avec SHIFT) en turquoise. */
+            @Composable
+            fun RowScope.B(nom: String, second: String = "", actif: Boolean = false, couleur: Color = Color(0xFF2A2B30), onClick: () -> Unit) {
+                Column(
+                    Modifier.weight(1f).height(36.dp).clip(RoundedCornerShape(6.dp)).background(if (actif) Couleurs.Cyan.copy(alpha = 0.35f) else couleur)
+                        .border(1.dp, Color(0xFF45464C), RoundedCornerShape(6.dp)).clickable { onClick() },
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+                ) {
+                    Text(nom, color = Couleurs.Texte, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    if (second.isNotEmpty()) Text(second, color = Couleurs.Cyan, fontSize = 8.sp, maxLines = 1)
+                }
+            }
+            fun sh(normal: () -> Unit, avecShift: () -> Unit) { if (o.shift) { avecShift(); o.shift = false } else normal() }
+            val rang = Modifier.fillMaxWidth()
+            Row(rang, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                B("BACK", "config") { if (o.piste || o.barre != null || o.fin || o.copie || o.init || o.mute || o.choisi != null) { fermerModes(); o.choisi = null } else etat.page = Page.PRINCIPALE }
+                B("LOAD", "projets") { etat.page = Page.PROJETS }
+                B("COPY", "", o.copie) { o.copie = !o.copie; o.presse = null; o.fin = false; o.init = false; o.barre = null }
+                B("UNDO", "") { if (projet.peutAnnuler) { projet.annuler(); o.versionLocale++ } else info("Rien à annuler") }
+                B("PERF", "mute") { etat.page = Page.MUTE }
+            }
+            Row(rang, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                B("ARRANG", "song") { etat.page = Page.SEQUENCES }
+                B("SAVE", "") { projet.enregistrer(); info("Projet enregistré") }
+                B("PASTE", "clear", o.copie && o.presse != null) {
+                    sh({ if (o.presse != null) o.copie = true else info("Copie d'abord un pas (COPY)") }, {
+                        val maintenant = System.currentTimeMillis()
+                        if (maintenant - o.effacer > 1500) { o.effacer = maintenant; info("SHIFT + PASTE encore : effacer la rangée") }
+                        else { o.effacer = 0; maj { notes.removeAll { it.pad == padRangee } } }
+                    })
+                }
+                B("RANDOM", "") { aleatoire() }
+                B("MOD", "E16") { etat.page = Page.MOD }
+            }
+            Row(rang, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                B("KEYB", "pads") { etat.page = Page.PADS }
+                B("INIT", "x2", o.init) { sh({ o.init = !o.init; o.fin = false; o.copie = false }, { val i = PAS_OXI.indexOfFirst { it.first == lr.pas }; if (i > 0) reglerLigne(lr.copy(pas = PAS_OXI[i - 1].first)) }) }
+                B("PAGE", "") { o.page = (o.page + 1) % 4 }
+                B("LFO", "") { info("LFO : voir la page Mod (E16)") }
+                B("GEN", "") { euclide() }
+            }
+            Row(rang, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                B("ARP", "") { etat.page = Page.PADS }
+                B("END", "/2", o.fin) { sh({ o.fin = !o.fin; o.init = false; o.copie = false }, { val i = PAS_OXI.indexOfFirst { it.first == lr.pas }; if (i in 0 until PAS_OXI.lastIndex) reglerLigne(lr.copy(pas = PAS_OXI[i + 1].first)) }) }
+                B("TRACK", "follow", o.piste || (o.shift && o.suivre)) { sh({ o.piste = !o.piste; o.choisi = null; o.barre = null }, { o.suivre = !o.suivre; info(if (o.suivre) "La page suit la lecture" else "Page fixe") }) }
+                B("STEP", "", o.pageEnc == 1) { o.pageEnc = 1 - o.pageEnc; o.barre = null }
+                B("FLOW", "groove") { etat.page = Page.TEMPO }
+            }
+            Row(rang, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                B("16", "◀", o.page == 0) { sh({ o.page = 0 }, { transformer { Math.floorMod(it - 1, lr.n) } }) }
+                B("32", "▲", o.page == 1) { sh({ o.page = 1 }, { if (kg) o.decal += 1 else o.groupe = (o.groupe - 1).coerceAtLeast(0) }) }
+                B("48", "▼", o.page == 2) { sh({ o.page = 2 }, { if (kg) o.decal -= 1 else o.groupe = (o.groupe + 1).coerceAtMost(7) }) }
+                B("64", "▶", o.page == 3) { sh({ o.page = 3 }, { transformer { Math.floorMod(it + 1, lr.n) } }) }
+                B("MUTE", "", o.mute) { o.mute = !o.mute }
+            }
+            Row(rang, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                B("SHIFT", "", o.shift, Color(0xFF1F5E5A)) { o.shift = !o.shift }
+                B("■", "") { actionStop(etat) }
+                B("●", "", etat.enregistrement, if (etat.enregistrement) Couleurs.Rouge else Color(0xFF2A2B30)) { actionRec(projet, etat) }
+                B("▶", "", etat.lecture, if (etat.lecture) Couleurs.Vert else Color(0xFF2A2B30)) { actionPlay(etat) }
+                B("←", "principal") { etat.page = Page.PRINCIPALE }
             }
         }
 
-        // --- Grille 16 x 8
-        val rangees = (0 until 8).map { rangee(it) }
-        Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            Column(Modifier.width(56.dp).fillMaxHeight()) {
-                rangees.forEachIndexed { r, (pad, acc) ->
-                    val nom = if (kg) (if (mode == 3) Gammes.nomAccord(accordDe(r)) else Gammes.nomNote(acc)) else Projet.nomPad(pad) + " " + projet.pads[pad].nom.take(4)
-                    Box(
-                        Modifier.weight(1f).fillMaxWidth().padding(1.dp).clip(RoundedCornerShape(4.dp)).background(if (r == o.rangee) Couleurs.RougeSombre else Couleurs.PadVide)
-                            .clickable { o.rangee = r; o.choisi = null; if (!kg) etat.padLocal = pad % Projet.PADS_PAR_TRACK; Moteur.jouerAccord(pad, 0.8f, acc) },
-                        contentAlignment = Alignment.CenterStart,
-                    ) { Text(nom, color = Couleurs.Texte, fontSize = 10.sp, maxLines = 1, modifier = Modifier.padding(start = 3.dp)) }
-                }
-            }
-            val choisiAct by rememberUpdatedState(o.choisi)
-            Canvas(
-                Modifier.weight(1f).fillMaxHeight().pointerInput(t, mode, o.groupe, o.decal, o.page, projet.seqCourante, tr.gamme, tr.tonique, etat.octave, tr.typeAccord, tr.renversement, o.barre, o.fin, o.copie, o.rangee) {
-                    fun cellule(p: Offset) = ((p.y / (size.height / 8f)).toInt().coerceIn(0, 7)) to (o.page * 16 + (p.x / (size.width / 16f)).toInt().coerceIn(0, 15))
-                    detectTapGestures(
-                        onTap = { p ->
-                            val (r, step) = cellule(p)
-                            val (pad, acc) = rangee(r)
-                            val l = ligneDe(pad)
-                            val debut = step * l.pas
+        // ===== Boutons des séquenceurs 1-8 : les tracks
+        Column(Modifier.width(34.dp).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            for (i in 0 until 8) {
+                val tri = projet.tracks[i]
+                val ici = i == t
+                Box(
+                    Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(5.dp))
+                        .background(if (!tri.active) Color(0xFF151517) else if (ici) Couleurs.Cyan.copy(alpha = 0.45f) else Color(0xFF2A2B30))
+                        .border(1.dp, if (tri.mute) Couleurs.Jaune else Color(0xFF45464C), RoundedCornerShape(5.dp))
+                        .clickable(enabled = tri.active) {
                             when {
-                                o.fin -> { o.rangee = r; val lp = ligneDe(pad); maj { val nv = lp.copy(n = step + 1); if (nv == defaut) lignes.remove(pad) else lignes[pad] = nv }; o.fin = false }
-                                o.barre != null -> { // édition en barres sur la rangée choisie
-                                    val cible = rangee(o.rangee).first
-                                    val niv = (8 - r) / 8f
-                                    val ici = auPas(cible, step)
-                                    if (ici.isNotEmpty()) maj { val vieux = notes.filter { n -> ici.any { it === n } }; notes.removeAll { n -> ici.any { it === n } }
-                                        notes.addAll(vieux.map { n -> when (o.barre) { 'p' -> n.copy(proba = niv); 'v' -> n.copy(velocite = maxOf(0.05f, niv)); 'g' -> n.copy(longueur = maxOf(1, (niv * 2 * ligneDe(cible).pas).roundToInt())); else -> n.copy(ratchet = (8 - r).coerceIn(1, 4)) } }) }
-                                }
-                                o.copie -> {
-                                    val src = o.presse
-                                    if (src == null) { o.presse = auPas(pad, step).map { it.copy(tick = it.tick - debut) }.takeIf { it.isNotEmpty() } }
-                                    else maj { notes.removeAll { it.pad == pad && pasDe(it.tick, l.pas) == step }; notes.addAll(src.map { it.copy(tick = debut + it.tick, pad = if (kg) it.pad else pad, sauterTour = -1) }) }
-                                }
-                                choisiAct != null -> o.choisi = null
-                                step >= l.n -> {}
-                                else -> {
-                                    o.rangee = r
-                                    val ici = auPas(pad, step)
-                                    when (mode) {
-                                        0 -> maj { if (ici.isNotEmpty()) notes.removeAll { n -> ici.any { it === n } } else notes.add(Note(debut, pad, 0.8f, l.pas)) }
-                                        1 -> { val meme = ici.any { kotlin.math.abs(it.accord - acc) < 0.01f }; maj { notes.removeAll { n -> ici.any { it === n } }; if (!meme) notes.add(Note(debut, pad, 0.8f, l.pas, -1, acc)) } }
-                                        2 -> { val meme = ici.filter { kotlin.math.abs(it.accord - acc) < 0.01f }; maj { if (meme.isNotEmpty()) notes.removeAll { n -> meme.any { it === n } } else notes.add(Note(debut, pad, 0.8f, l.pas, -1, acc)) } }
-                                        else -> { val acs = accordDe(r); val meme = ici.isNotEmpty() && kotlin.math.abs(ici.minOf { it.accord } - acs.min()) < 0.01f
-                                            maj { notes.removeAll { n -> ici.any { it === n } }; if (!meme) acs.forEach { notes.add(Note(debut, pad, 0.8f, l.pas, -1, it)) } } }
-                                    }
-                                    if (!etat.lecture && ici.isEmpty()) { if (mode == 3) accordDe(r).forEach { Moteur.jouerAccord(pad, 0.8f, it) } else Moteur.jouerAccord(pad, 0.8f, acc) }
-                                }
+                                o.mute -> { tri.mute = !tri.mute; projet.appliquerMix() }
+                                o.shift -> { projet.trackActive = i; o.piste = true; o.shift = false; o.choisi = null }
+                                else -> { projet.trackActive = i; o.choisi = null; o.rangee = 0 }
                             }
                         },
-                        onLongPress = { p ->
-                            val (r, step) = cellule(p)
-                            val pad = rangee(r).first
-                            o.rangee = r
-                            if (auPas(pad, step).isNotEmpty()) { o.choisi = pad to step; o.barre = null; o.piste = false }
-                        },
-                    )
-                },
-            ) {
-                val w = size.width / 16f
-                val h = size.height / 8f
-                val barre = o.barre
-                for (r in 0 until 8) {
-                    val (pad, acc) = rangees[r]
-                    val l = ligneDe(pad)
-                    val notesR = s.notes.filter { it.pad == pad }
-                    for (c in 0 until 16) {
-                        val step = o.page * 16 + c
-                        val x = c * w
-                        val y = r * h
-                        val dans = step < l.n
-                        drawRect(if (!dans) Color(0xFF131315) else if (c % 4 == 0) Color(0xFF2E2E34) else Couleurs.PadVide, Offset(x + 1.5f, y + 1.5f), Size(w - 3f, h - 3f))
-                        if (barre != null) continue
-                        val ici = if (dans) notesR.filter { pasDe(it.tick, l.pas) == step } else emptyList()
-                        val n = when (mode) {
-                            0 -> ici.firstOrNull()
-                            3 -> ici.takeIf { it.isNotEmpty() && kotlin.math.abs(it.minOf { a -> a.accord } - accordDe(r).min()) < 0.01f }?.first()
-                            else -> ici.firstOrNull { kotlin.math.abs(it.accord - acc) < 0.01f }
-                        } ?: continue
-                        val a = 0.35f + 0.65f * n.velocite.coerceIn(0f, 1f)
-                        drawRect(Couleurs.Rouge.copy(alpha = if (n.proba < 1f) a * 0.55f else a), Offset(x + 1.5f, y + 1.5f), Size(w - 3f, h - 3f))
-                        if (n.proba < 1f) drawRect(Color.White.copy(alpha = 0.7f), Offset(x + 4f, y + 4f), Size((w - 8f) * n.proba, 3f))
-                        for (k in 1 until n.ratchet.coerceAtMost(4)) drawCircle(Color.White, 2.5f, Offset(x + 6f + (k - 1) * 7f, y + h - 7f))
-                        val micro = n.tick - step * l.pas
-                        if (micro != 0) drawRect(Couleurs.Jaune, Offset(x + w / 2f + micro.toFloat() / l.pas * w - 1.5f, y + h - 4f), Size(3f, 3f))
-                        if (choisiAct?.let { it.first == pad && it.second == step } == true) drawRect(Couleurs.Jaune, Offset(x + 1.5f, y + 1.5f), Size(w - 3f, h - 3f), style = Stroke(3f))
-                    }
-                    if (etat.lecture && etat.tick >= 0 && barre == null) {
-                        val stepJoue = if (pad !in s.lignes) (etat.tick / l.pas).toInt() else {
-                            val k = Math.floorDiv(etat.posAbs - etat.origine, l.pas.toLong()); val nn = l.n.toLong()
-                            when (l.sens) { 0 -> Math.floorMod(k, nn).toInt(); 1 -> (nn - 1 - Math.floorMod(k, nn)).toInt(); 2 -> { val cc = maxOf(1L, 2 * nn - 2); val r2 = Math.floorMod(k, cc); (if (r2 < nn) r2 else cc - r2).toInt() }; else -> -1 }
-                        }
-                        if (stepJoue in (o.page * 16) until (o.page * 16 + 16)) drawRect(Color.White.copy(alpha = 0.25f), Offset((stepJoue - o.page * 16) * w, r * h), Size(w, h))
-                    }
-                }
-                // Mode barres : la valeur de chaque pas de la rangée choisie en colonne
-                if (barre != null) {
-                    val cible = rangees[o.rangee.coerceIn(0, 7)].first
-                    val l = ligneDe(cible)
-                    for (c in 0 until 16) {
-                        val step = o.page * 16 + c
-                        val n = s.notes.firstOrNull { it.pad == cible && pasDe(it.tick, l.pas) == step } ?: continue
-                        val niv = when (barre) { 'p' -> n.proba; 'v' -> n.velocite; 'g' -> (n.longueur.toFloat() / (2 * l.pas)).coerceIn(0f, 1f); else -> n.ratchet / 8f }
-                        val hauteur = (niv * 8).roundToInt().coerceIn(1, 8)
-                        for (r in 8 - hauteur until 8) drawRect(Couleurs.Cyan.copy(alpha = 0.85f), Offset(c * w + 1.5f, r * h + 1.5f), Size(w - 3f, h - 3f))
-                    }
-                }
+                    contentAlignment = Alignment.Center,
+                ) { Text("${i + 1}", color = if (tri.active) Couleurs.Texte else Couleurs.Texte2.copy(alpha = 0.3f), fontSize = 13.sp, fontWeight = FontWeight.Bold) }
             }
         }
 
-        // --- Bas : boutons de fonction
-        @Composable
-        fun RowScope.Fn(txt: String, actif: Boolean = false, couleur: Color = Couleurs.Pad, onClick: () -> Unit) =
-            Choix(txt, actif, Modifier.weight(1f).height(40.dp), couleur = couleur, taille = 11) { onClick() }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            Fn("●", etat.enregistrement, Couleurs.Rouge) { actionRec(projet, etat) }
-            Fn("▶", etat.lecture, Couleurs.Vert) { actionPlay(etat) }
-            Fn("■") { actionStop(etat) }
-            Fn("◀ P") { o.page = (o.page - 1).coerceAtLeast(0) }
-            Fn("P ▶") { o.page = (o.page + 1).coerceAtMost(3) }
-            Fn("▲") { if (kg) o.decal += 1 else o.groupe = (o.groupe - 1).coerceAtLeast(0) }
-            Fn("▼") { if (kg) o.decal -= 1 else o.groupe = (o.groupe + 1).coerceAtMost(7) }
-            Fn("FIN", o.fin) { o.fin = !o.fin; o.copie = false; o.barre = null }
-            Fn("PISTE", o.piste) { o.piste = !o.piste; o.choisi = null; o.barre = null; o.shift = false }
-            Fn("SHIFT", o.shift) { o.shift = !o.shift; o.piste = false; o.barre = null }
-            Fn("COPIER", o.copie) { o.copie = !o.copie; o.presse = null; o.fin = false; o.barre = null }
-            Fn("ALÉA") {
-                val rnd = java.util.Random()
-                maj {
-                    notes.removeAll { it.pad == padRangee && pasDe(it.tick, lr.pas) < lr.n }
-                    for (st in 0 until lr.n) {
-                        if (!kg) { if (rnd.nextFloat() < 0.3f) notes.add(Note(st * lr.pas, padRangee, 0.5f + 0.5f * rnd.nextFloat(), lr.pas)) }
-                        else if (rnd.nextFloat() < 0.5f) {
-                            val r = rnd.nextInt(8)
-                            if (mode == 3) accordDe(r).forEach { notes.add(Note(st * lr.pas, padRangee, 0.8f, lr.pas, -1, it)) }
-                            else notes.add(Note(st * lr.pas, padRangee, 0.6f + 0.4f * rnd.nextFloat(), lr.pas, -1, rangee(r).second))
+        // ===== Grille 16 x 8
+        val rangees = (0 until 8).map { rangee(it) }
+        val choisiAct by rememberUpdatedState(o.choisi)
+        Canvas(
+            Modifier.weight(1f).fillMaxHeight().pointerInput(t, mode, o.groupe, o.decal, o.page, projet.seqCourante, tr.gamme, tr.tonique, etat.octave, tr.typeAccord, tr.renversement, o.barre, o.fin, o.copie, o.init, o.mute, o.rangee) {
+                fun cellule(p: Offset) = ((p.y / (size.height / 8f)).toInt().coerceIn(0, 7)) to (o.page * 16 + (p.x / (size.width / 16f)).toInt().coerceIn(0, 15))
+                detectTapGestures(
+                    onTap = { p ->
+                        val (r, step) = cellule(p)
+                        val (pad, acc) = rangee(r)
+                        val l = ligneDe(pad)
+                        val debut = step * l.pas
+                        val tenu = choisiAct
+                        when {
+                            o.mute -> if (!kg) { val m = Moteur.lire(pad, Moteur.MUTE) >= 0.5f; Moteur.regler(pad, Moteur.MUTE, if (m) 0f else 1f); o.versionLocale++ }
+                            o.fin -> { o.rangee = r; maj { val nv = l.copy(n = step + 1); if (nv == defaut) lignes.remove(pad) else lignes[pad] = nv }; o.fin = false }
+                            o.init -> { o.rangee = r; maj { val vieux = notes.filter { it.pad == pad }; notes.removeAll { it.pad == pad }
+                                notes.addAll(vieux.map { n -> val st = pasDe(n.tick, l.pas); n.copy(tick = Math.floorMod(st - step, l.n) * l.pas + (n.tick - st * l.pas), sauterTour = -1) }) }; o.init = false }
+                            o.barre != null -> {
+                                val cible = rangee(o.rangee).first
+                                val niv = (8 - r) / 8f
+                                val ici = auPas(cible, step)
+                                if (ici.isNotEmpty()) maj { val vieux = notes.filter { n -> ici.any { it === n } }; notes.removeAll { n -> ici.any { it === n } }
+                                    notes.addAll(vieux.map { n -> when (o.barre) { 'p' -> n.copy(proba = niv); 'v' -> n.copy(velocite = maxOf(0.05f, niv)); 'g' -> n.copy(longueur = maxOf(1, (niv * 2 * ligneDe(cible).pas).roundToInt())); else -> n.copy(ratchet = (8 - r).coerceIn(1, 4)) } }) }
+                            }
+                            o.copie -> {
+                                val src = o.presse
+                                if (src == null) o.presse = auPas(pad, step).map { it.copy(tick = it.tick - debut) }.takeIf { it.isNotEmpty() }
+                                else maj { notes.removeAll { it.pad == pad && pasDe(it.tick, l.pas) == step }; notes.addAll(src.map { it.copy(tick = debut + it.tick, pad = if (kg) it.pad else pad, sauterTour = -1) }) }
+                            }
+                            tenu != null -> {
+                                // Pas tenu + pas plus loin sur la même rangée : liaison (tie), comme sur l'OXI
+                                val (padT, stT) = tenu
+                                if (padT == pad && step > stT && (mode == 0 || auPas(padT, stT).any { kotlin.math.abs(it.accord - acc) < 0.01f } || mode == 3)) {
+                                    maj {
+                                        val tiees = notes.filter { it.pad == padT && pasDe(it.tick, l.pas) == stT }
+                                        notes.removeAll { it.pad == padT && pasDe(it.tick, l.pas) in (stT + 1)..step }
+                                        notes.removeAll { n -> tiees.any { it === n } }
+                                        notes.addAll(tiees.map { it.copy(longueur = (step - stT + 1) * l.pas) })
+                                    }
+                                    info("Liaison du pas ${stT + 1} au pas ${step + 1}")
+                                }
+                                o.choisi = null
+                            }
+                            step >= l.n -> {}
+                            else -> {
+                                o.rangee = r
+                                val ici = auPas(pad, step)
+                                when (mode) {
+                                    0 -> maj { if (ici.isNotEmpty()) notes.removeAll { n -> ici.any { it === n } } else notes.add(Note(debut, pad, 0.8f, l.pas)) }
+                                    1 -> { val meme = ici.any { kotlin.math.abs(it.accord - acc) < 0.01f }; maj { notes.removeAll { n -> ici.any { it === n } }; if (!meme) notes.add(Note(debut, pad, 0.8f, l.pas, -1, acc)) } }
+                                    2 -> { val meme = ici.filter { kotlin.math.abs(it.accord - acc) < 0.01f }; maj { if (meme.isNotEmpty()) notes.removeAll { n -> meme.any { it === n } } else notes.add(Note(debut, pad, 0.8f, l.pas, -1, acc)) } }
+                                    else -> { val acs = accordDe(r); val meme = ici.isNotEmpty() && kotlin.math.abs(ici.minOf { it.accord } - acs.min()) < 0.01f
+                                        maj { notes.removeAll { n -> ici.any { it === n } }; if (!meme) acs.forEach { notes.add(Note(debut, pad, 0.8f, l.pas, -1, it)) } } }
+                                }
+                                if (!etat.lecture && ici.isEmpty()) { if (mode == 3) accordDe(r).forEach { Moteur.jouerAccord(pad, 0.8f, it) } else Moteur.jouerAccord(pad, 0.8f, acc) }
+                            }
                         }
+                    },
+                    onLongPress = { p ->
+                        val (r, step) = cellule(p)
+                        val pad = rangee(r).first
+                        o.rangee = r
+                        if (auPas(pad, step).isNotEmpty()) { o.choisi = pad to step; o.barre = null; o.piste = false }
+                    },
+                )
+            },
+        ) {
+            val w = size.width / 16f
+            val h = size.height / 8f
+            val barre = o.barre
+            for (r in 0 until 8) {
+                val (pad, acc) = rangees[r]
+                val l = ligneDe(pad)
+                val notesR = s.notes.filter { it.pad == pad }
+                val tonique = kg && Math.floorMod(Math.round(acc) - tr.tonique, 12) == 0
+                val padMute = !kg && Moteur.lire(pad, Moteur.MUTE) >= 0.5f
+                for (c in 0 until 16) {
+                    val step = o.page * 16 + c
+                    val x = c * w
+                    val y = r * h
+                    val dans = step < l.n
+                    val fond = when { !dans -> Color(0xFF111113); tonique -> Color(0xFF1E3330); c % 4 == 0 -> Color(0xFF2C2D33); else -> Color(0xFF202125) }
+                    drawRect(fond, Offset(x + 2f, y + 2f), Size(w - 4f, h - 4f))
+                    if (r == o.rangee && !kg && dans) drawRect(Color(0xFF45464C), Offset(x + 2f, y + 2f), Size(w - 4f, h - 4f), style = Stroke(1.5f))
+                    if (barre != null) continue
+                    val ici = if (dans) notesR.filter { pasDe(it.tick, l.pas) == step } else emptyList()
+                    // Prolongement d'une note liée sur les pas suivants
+                    val liee = notesR.any { n -> val st = pasDe(n.tick, l.pas); st < step && st + (n.longueur + l.pas / 2) / l.pas > step && (mode == 0 || mode == 3 || kotlin.math.abs(n.accord - acc) < 0.01f) }
+                    if (liee && ici.isEmpty()) drawRect(Couleurs.Rouge.copy(alpha = 0.3f), Offset(x, y + h * 0.3f), Size(w, h * 0.4f))
+                    val n = when (mode) {
+                        0 -> ici.firstOrNull()
+                        3 -> ici.takeIf { it.isNotEmpty() && kotlin.math.abs(it.minOf { a -> a.accord } - accordDe(r).min()) < 0.01f }?.first()
+                        else -> ici.firstOrNull { kotlin.math.abs(it.accord - acc) < 0.01f }
+                    } ?: continue
+                    val a = (0.35f + 0.65f * n.velocite.coerceIn(0f, 1f)) * if (padMute) 0.4f else 1f
+                    drawRect((if (kg) Couleurs.Cyan else Couleurs.Rouge).copy(alpha = if (n.proba < 1f) a * 0.55f else a), Offset(x + 2f, y + 2f), Size(w - 4f, h - 4f))
+                    if (n.proba < 1f) drawRect(Color.White.copy(alpha = 0.7f), Offset(x + 4f, y + 4f), Size((w - 8f) * n.proba, 3f))
+                    for (k in 1 until n.ratchet.coerceAtMost(4)) drawCircle(Color.White, 2.5f, Offset(x + 6f + (k - 1) * 7f, y + h - 7f))
+                    val micro = n.tick - step * l.pas
+                    if (micro != 0) drawRect(Couleurs.Jaune, Offset(x + w / 2f + micro.toFloat() / l.pas * w - 1.5f, y + h - 4f), Size(3f, 3f))
+                    if (choisiAct?.let { it.first == pad && it.second == step } == true) drawRect(Couleurs.Jaune, Offset(x + 2f, y + 2f), Size(w - 4f, h - 4f), style = Stroke(3f))
+                }
+                if (etat.lecture && etat.tick >= 0 && barre == null) {
+                    val stepJoue = if (pad !in s.lignes) (etat.tick / l.pas).toInt() else {
+                        val k = Math.floorDiv(etat.posAbs - etat.origine, l.pas.toLong()); val nn = l.n.toLong()
+                        when (l.sens) { 0 -> Math.floorMod(k, nn).toInt(); 1 -> (nn - 1 - Math.floorMod(k, nn)).toInt(); 2 -> { val cc = maxOf(1L, 2 * nn - 2); val r2 = Math.floorMod(k, cc); (if (r2 < nn) r2 else cc - r2).toInt() }; else -> -1 }
                     }
+                    if (stepJoue in (o.page * 16) until (o.page * 16 + 16)) drawRect(Color.White.copy(alpha = 0.28f), Offset((stepJoue - o.page * 16) * w, r * h), Size(w, h))
                 }
             }
-            Fn("EFFACER", couleur = Couleurs.PadVide) {
-                val maintenant = System.currentTimeMillis()
-                if (maintenant - o.effacer > 1500) { o.effacer = maintenant; Toast.makeText(act, "Touche encore pour effacer la rangée", Toast.LENGTH_SHORT).show() }
-                else { o.effacer = 0; maj { notes.removeAll { it.pad == padRangee } } }
+            if (barre != null) {
+                val cible = rangees[o.rangee.coerceIn(0, 7)].first
+                val l = ligneDe(cible)
+                for (c in 0 until 16) {
+                    val step = o.page * 16 + c
+                    val n = s.notes.firstOrNull { it.pad == cible && pasDe(it.tick, l.pas) == step } ?: continue
+                    val niv = when (barre) { 'p' -> n.proba; 'v' -> n.velocite; 'g' -> (n.longueur.toFloat() / (2 * l.pas)).coerceIn(0f, 1f); else -> n.ratchet / 8f }
+                    val hauteur = (niv * 8).roundToInt().coerceIn(1, 8)
+                    for (r in 8 - hauteur until 8) drawRect(Couleurs.Cyan.copy(alpha = 0.85f), Offset(c * w + 2f, r * h + 2f), Size(w - 4f, h - 4f))
+                }
             }
-            Fn(if (projet.nbAnnulations > 0) "ANNUL ${projet.nbAnnulations}" else "ANNUL") { if (projet.peutAnnuler) { projet.annuler(); o.versionLocale++ } }
         }
     }
 }
@@ -1383,7 +1477,7 @@ private fun EncodeurOxi(nom: String, angle: Float, allume: Boolean, debut: () ->
     val debutAct by rememberUpdatedState(debut)
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(62.dp)) {
         Canvas(
-            Modifier.size(50.dp).pointerInput(Unit) {
+            Modifier.size(40.dp).pointerInput(Unit) {
                 awaitPointerEventScope {
                     while (true) {
                         val bas = awaitPointerEvent().changes.firstOrNull { it.pressed && !it.previousPressed } ?: continue
