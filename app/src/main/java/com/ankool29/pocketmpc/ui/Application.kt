@@ -1308,6 +1308,8 @@ private fun PageSequenceurOxi(projet: Projet, etat: EtatUi) {
                                 val src = o.presse ?: return@detectTapGestures
                                 maj { notes.removeAll { it.pad == pad && pasDe(it.tick, l.pas) == step }; notes.addAll(src.map { it.copy(tick = debut + it.tick, pad = if (kg) it.pad else pad, sauterTour = -1) }) }
                             }
+                            // Multitrack : toucher une autre rangée la choisit d'abord (sans poser de note)
+                            mode == 0 && r != o.rangee -> { o.rangee = r; etat.padLocal = pad % Projet.PADS_PAR_TRACK; Moteur.jouerAccord(pad, 0.8f, 0f) }
                             step >= l.n -> {}
                             else -> {
                                 o.rangee = r
@@ -1347,7 +1349,7 @@ private fun PageSequenceurOxi(projet: Projet, etat: EtatUi) {
                     val dans = step < l.n
                     val fond = when { !dans -> Color(0xFF111113); tonique -> Color(0xFF1E3330); c % 4 == 0 -> Color(0xFF2C2D33); else -> Color(0xFF202125) }
                     drawRect(fond, Offset(x + 2f, y + 2f), Size(w - 4f, h - 4f))
-                    if (r == o.rangee && dans) drawRect(Color(0xFF55565C), Offset(x + 2f, y + 2f), Size(w - 4f, h - 4f), style = Stroke(1.5f))
+                    if (r == o.rangee && dans) drawRect(if (mode == 0) Couleurs.Cyan.copy(alpha = 0.7f) else Color(0xFF55565C), Offset(x + 2f, y + 2f), Size(w - 4f, h - 4f), style = Stroke(if (mode == 0) 2.5f else 1.5f))
                     val ici = if (dans) notesR.filter { pasDe(it.tick, l.pas) == step } else emptyList()
                     val liee = notesR.any { n -> val st = pasDe(n.tick, l.pas); st < step && st + (n.longueur + l.pas / 2) / l.pas > step && (mode == 0 || mode == 3 || kotlin.math.abs(n.accord - acc) < 0.01f) }
                     if (liee && ici.isEmpty()) drawRect((if (kg) Couleurs.Cyan else Couleurs.Rouge).copy(alpha = 0.3f), Offset(x, y + h * 0.3f), Size(w, h * 0.4f))
