@@ -1218,7 +1218,7 @@ private fun PageSequenceurOxi(projet: Projet, etat: EtatUi) {
 
     Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         // ===== Partie gauche : OLED, 4 encodeurs, matrice de boutons (comme sur l'OXI One MKII)
-        Column(Modifier.width(282.dp).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(Modifier.width(300.dp).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             val lignesOled: List<Pair<String, Color>> = buildList {
                 add(((if (kg) "${tr.nom} ${MODES_OXI[mode]}" else "${tr.nom} MULTI") + " " + (if (etat.lecture) "▶" else "■") + " ${s.bpm.roundToInt()}  P${o.page + 1}" + if (o.shift) " ⇧" else "") to Couleurs.Cyan)
                 when {
@@ -1247,8 +1247,8 @@ private fun PageSequenceurOxi(projet: Projet, etat: EtatUi) {
                     }
                 }
             }
-            Column(Modifier.fillMaxWidth().height(58.dp).clip(RoundedCornerShape(6.dp)).background(Color.Black).padding(horizontal = 8.dp, vertical = 3.dp)) {
-                for ((txt, c) in lignesOled.take(3)) Text(txt, color = c, fontSize = 11.sp, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Column(Modifier.fillMaxWidth().height(50.dp).clip(RoundedCornerShape(6.dp)).background(Color.Black).padding(horizontal = 8.dp, vertical = 2.dp)) {
+                for ((txt, c) in lignesOled.take(3)) Text(txt, color = c, fontSize = 10.sp, lineHeight = 15.sp, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                 for (e in 0 until 4) {
@@ -1262,16 +1262,16 @@ private fun PageSequenceurOxi(projet: Projet, etat: EtatUi) {
             @Composable
             fun RowScope.B(nom: String, second: String = "", actif: Boolean = false, couleur: Color = Color(0xFF2A2B30), onClick: () -> Unit) {
                 Column(
-                    Modifier.weight(1f).height(36.dp).clip(RoundedCornerShape(6.dp)).background(if (actif) Couleurs.Cyan.copy(alpha = 0.35f) else couleur)
+                    Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(6.dp)).background(if (actif) Couleurs.Cyan.copy(alpha = 0.35f) else couleur)
                         .border(1.dp, Color(0xFF45464C), RoundedCornerShape(6.dp)).clickable { onClick() },
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
                 ) {
-                    Text(nom, color = Couleurs.Texte, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                    if (second.isNotEmpty()) Text(second, color = Couleurs.Cyan, fontSize = 8.sp, maxLines = 1)
+                    Text(nom, color = Couleurs.Texte, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, lineHeight = 13.sp)
+                    if (second.isNotEmpty()) Text(second, color = Couleurs.Cyan, fontSize = 9.sp, maxLines = 1, lineHeight = 10.sp)
                 }
             }
             fun sh(normal: () -> Unit, avecShift: () -> Unit) { if (o.shift) { avecShift(); o.shift = false } else normal() }
-            val rang = Modifier.fillMaxWidth()
+            val rang = Modifier.fillMaxWidth().weight(1f) // les 6 rangées se partagent la hauteur
             Row(rang, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 B("BACK", "config") { if (o.piste || o.barre != null || o.fin || o.copie || o.init || o.mute || o.choisi != null) { fermerModes(); o.choisi = null } else etat.page = Page.PRINCIPALE }
                 B("LOAD", "projets") { etat.page = Page.PROJETS }
@@ -1477,7 +1477,7 @@ private fun EncodeurOxi(nom: String, angle: Float, allume: Boolean, debut: () ->
     val debutAct by rememberUpdatedState(debut)
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(62.dp)) {
         Canvas(
-            Modifier.size(40.dp).pointerInput(Unit) {
+            Modifier.size(34.dp).pointerInput(Unit) {
                 awaitPointerEventScope {
                     while (true) {
                         val bas = awaitPointerEvent().changes.firstOrNull { it.pressed && !it.previousPressed } ?: continue
@@ -1505,7 +1505,7 @@ private fun EncodeurOxi(nom: String, angle: Float, allume: Boolean, debut: () ->
             val a = Math.toRadians(angle.toDouble() - 90.0)
             drawLine(Color.White, center, center + Offset((r * 0.75f * kotlin.math.cos(a)).toFloat(), (r * 0.75f * kotlin.math.sin(a)).toFloat()), 4f, StrokeCap.Round)
         }
-        Text(nom, color = if (allume) Couleurs.Cyan else Couleurs.Texte2, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        Text(nom, color = if (allume) Couleurs.Cyan else Couleurs.Texte2, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1, lineHeight = 11.sp)
     }
 }
 
