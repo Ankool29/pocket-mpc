@@ -1265,7 +1265,7 @@ private fun PageSequenceurOxi(projet: Projet, etat: EtatUi) {
                                     else -> -1
                                 }
                             }
-                            if (stepJoue in (o.page * 16) until (o.page * 16 + 16)) drawRect(Couleurs.Vert.copy(alpha = 0.35f), Offset((stepJoue - o.page * 16) * w, y), Size(w, h))
+                            if (stepJoue in (o.page * 16) until (o.page * 16 + 16)) drawRect(Couleurs.Vert.copy(alpha = 0.35f), Offset((stepJoue - o.page * 16) * w, r * h), Size(w, h))
                         }
                     }
                 }
