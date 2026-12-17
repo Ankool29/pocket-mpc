@@ -1200,7 +1200,9 @@ private fun PageSequenceurOxi(projet: Projet, etat: EtatUi) {
                         if (n == null) o.choisi = null else {
                             val p = ligneDe(pad).pas
                             add("PAS ${st + 1}  ${if (kg) Gammes.nomNote(n.accord) else Projet.nomPad(pad)}" to Color.White)
-                            add("PROB ${(n.proba * 100).roundToInt()}%  VEL ${(n.velocite * 127).roundToInt()}  GATE %.1f  REP ${n.ratchet}  DÉC %+d%%".format(n.longueur.toFloat() / p, ((n.tick - st * p) * 100f / p).roundToInt()) to Couleurs.Jaune)
+                            val gate = "%.1f".format(n.longueur.toFloat() / p)
+                            val dec = ((n.tick - st * p) * 100f / p).roundToInt()
+                            add("PROB ${(n.proba * 100).roundToInt()} %  VEL ${(n.velocite * 127).roundToInt()}  GATE $gate  REP ${n.ratchet}  DÉC ${if (dec >= 0) "+" else ""}$dec %" to Couleurs.Jaune)
                         }
                     }
                     else -> {
