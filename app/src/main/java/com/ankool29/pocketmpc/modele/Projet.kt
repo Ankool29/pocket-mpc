@@ -190,7 +190,9 @@ class Projet(private val ctx: Context) {
     /** Envoie une séquence et ses réglages au moteur audio. */
     fun publier(i: Int = seqCourante) {
         val s = sequences[i]
-        val ns = s.notes.filter { it.tick < s.longueurTrack((it.pad / PADS_PAR_TRACK).coerceIn(0, NB_TRACKS - 1)) }
+        // Les notes d'une rangée (séquenceur pas à pas) peuvent dépasser la séquence : elles bouclent sur leur rangée
+        val ns = s.notes.filter { it.pad in s.lignes || it.tick < s.longueurTrack((it.pad / PADS_PAR_TRACK).coerceIn(0, NB_TRACKS - 1)) }
+        val lignes = s.lignes.entries.toList()
         Moteur.publierSequence(
             i,
             IntArray(ns.size) { Quantif.swinguer(ns[it].tick.toLong(), s.grille, s.swing).toInt() },
@@ -198,6 +200,8 @@ class Projet(private val ctx: Context) {
             IntArray(ns.size) { ns[it].longueur }, LongArray(ns.size) { ns[it].sauterTour },
             FloatArray(ns.size) { ns[it].accord }, s.longueur, s.bpm, Quantif.uniteSwing(s.grille), s.swing,
             IntArray(NB_TRACKS) { s.longueursTracks[it] * Quantif.TICKS_MESURE },
+            FloatArray(ns.size) { ns[it].proba }, IntArray(ns.size) { ns[it].ratchet },
+            IntArray(lignes.size * 4) { k -> lignes[k / 4].let { (pad, l) -> when (k % 4) { 0 -> pad; 1 -> l.pas; 2 -> l.n; else -> l.sens } } },
         )
         if (i == seqCourante) Moteur.definirMetronome(s.metronome)
         versionSeq++
@@ -220,6 +224,7 @@ class Projet(private val ctx: Context) {
             metronome = a.metronome; decompte = a.decompte
             automation.clear()
             a.automation.forEach { (k, v) -> automation[k] = v.toMutableList() }
+            lignes.clear(); lignes.putAll(a.lignes)
             notes.clear()
             notes.addAll(a.notes.map { it.copy(sauterTour = -1) })
         }
@@ -271,6 +276,7 @@ class Projet(private val ctx: Context) {
             metronome = src.metronome; decompte = src.decompte
             automation.clear()
             src.automation.forEach { (k, v) -> automation[k] = v.toMutableList() }
+            lignes.clear(); lignes.putAll(src.lignes)
             notes.clear()
             notes.addAll(src.notes.map { it.copy(sauterTour = -1) })
         }
@@ -622,9 +628,10 @@ class Projet(private val ctx: Context) {
 
     private fun versJson(s: Sequenceur): JSONObject {
         val notes = JSONArray()
-        for (n in s.notes) notes.put(JSONArray().put(n.tick).put(n.pad).put(n.velocite.toDouble()).put(n.longueur).put(n.accord.toDouble()))
+        for (n in s.notes) notes.put(JSONArray().put(n.tick).put(n.pad).put(n.velocite.toDouble()).put(n.longueur).put(n.accord.toDouble()).also { if (n.proba < 1f || n.ratchet > 1) it.put(n.proba.toDouble()).put(n.ratchet) })
         return JSONObject().put("nom", s.nom).put("bpm", s.bpm.toDouble()).put("mesures", s.mesures).put("grille", s.grille)
             .put("swing", s.swing).put("longueursTracks", JSONArray(s.longueursTracks.toList())).put("clic", s.metronome).put("decompte", s.decompte).put("notes", notes)
+            .put("lignes", JSONArray().also { la -> s.lignes.forEach { (pad, l) -> la.put(JSONArray().put(pad).put(l.pas).put(l.n).put(l.sens)) } })
             .put("auto", JSONObject().also { au -> for ((cle, pts) in s.automation) if (pts.isNotEmpty()) au.put("$cle", JSONArray().also { a -> pts.forEach { a.put(JSONArray().put(it.first).put(it.second.toDouble())) } }) })
     }
 
@@ -637,6 +644,8 @@ class Projet(private val ctx: Context) {
         js.optJSONArray("longueursTracks")?.let { a -> for (t in 0 until minOf(8, a.length())) s.longueursTracks[t] = a.getInt(t) }
         s.metronome = if (js.has("clic")) js.optInt("clic", 1) else if (js.optBoolean("metronome", true)) 1 else 0
         s.decompte = js.optBoolean("decompte", false)
+        s.lignes.clear()
+        js.optJSONArray("lignes")?.let { la -> for (k in 0 until la.length()) la.getJSONArray(k).let { s.lignes[it.getInt(0)] = Ligne(it.getInt(1), it.getInt(2), it.getInt(3)) } }
         js.optJSONObject("auto")?.let { au ->
             for (cle in au.keys()) {
                 val a = au.getJSONArray(cle)
@@ -646,7 +655,7 @@ class Projet(private val ctx: Context) {
         val n = js.optJSONArray("notes") ?: return
         for (i in 0 until n.length()) {
             val a = n.getJSONArray(i)
-            s.notes.add(Note(a.getInt(0), a.getInt(1), a.getDouble(2).toFloat(), a.getInt(3), -1, a.optDouble(4, 0.0).toFloat()))
+            s.notes.add(Note(a.getInt(0), a.getInt(1), a.getDouble(2).toFloat(), a.getInt(3), -1, a.optDouble(4, 0.0).toFloat(), a.optDouble(5, 1.0).toFloat(), a.optInt(6, 1)))
         }
     }
 

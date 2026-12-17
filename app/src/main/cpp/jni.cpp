@@ -258,7 +258,8 @@ JNIEXPORT jfloatArray JNICALL FN(enveloppe)(JNIEnv* env, jobject, jint pad, jint
 
 JNIEXPORT void JNICALL FN(publierSequence)(JNIEnv* env, jobject, jint index, jintArray ticks, jintArray pads, jfloatArray vels,
                                            jintArray longueurs, jlongArray sauts, jfloatArray accords, jint longueur,
-                                           jfloat bpm, jint swingUnite, jint swing, jintArray longueursTracks) {
+                                           jfloat bpm, jint swingUnite, jint swing, jintArray longueursTracks,
+                                           jfloatArray probas, jintArray ratchets, jintArray lignes) {
     jsize n = env->GetArrayLength(ticks);
     std::vector<jint> t(n), p(n), l(n);
     std::vector<jfloat> v(n), a(n);
@@ -273,8 +274,34 @@ JNIEXPORT void JNICALL FN(publierSequence)(JNIEnv* env, jobject, jint index, jin
     }
     auto seq = std::make_shared<Sequence>();
     seq->notes.reserve(n);
-    for (jsize i = 0; i < n; ++i) seq->notes.push_back({t[i], p[i], v[i], l[i], (int64_t)s[i], a[i]});
+    std::vector<jfloat> pr(n, 1.f);
+    std::vector<jint> ra(n, 1);
+    if (n > 0 && env->GetArrayLength(probas) >= n) env->GetFloatArrayRegion(probas, 0, n, pr.data());
+    if (n > 0 && env->GetArrayLength(ratchets) >= n) env->GetIntArrayRegion(ratchets, 0, n, ra.data());
+    for (jsize i = 0; i < n; ++i) {
+        NoteSeq ns{t[i], p[i], v[i], l[i], (int64_t)s[i], a[i]};
+        ns.proba = pr[i];
+        ns.ratchet = ra[i];
+        seq->notes.push_back(ns);
+    }
     std::stable_sort(seq->notes.begin(), seq->notes.end(), [](const NoteSeq& x, const NoteSeq& y) { return x.tick < y.tick; });
+    // Rangées (pad, pas, nombre de pas, sens) et index de leurs notes
+    jsize nl = env->GetArrayLength(lignes) / 4;
+    if (nl > 0) {
+        std::vector<jint> li(nl * 4);
+        env->GetIntArrayRegion(lignes, 0, nl * 4, li.data());
+        seq->ligneDe.assign(NB_PADS, -1);
+        for (jsize k = 0; k < nl; ++k) {
+            const int pad = li[4 * k];
+            if (pad < 0 || pad >= NB_PADS) continue;
+            seq->ligneDe[pad] = (int16_t)seq->lignes.size();
+            seq->lignes.push_back({pad, std::max<jint>(1, li[4 * k + 1]), std::max<jint>(1, li[4 * k + 2]), li[4 * k + 3], {}});
+        }
+        for (int32_t i = 0; i < (int32_t)seq->notes.size(); ++i) {
+            const int pad = seq->notes[i].pad;
+            if (pad >= 0 && pad < NB_PADS && seq->ligneDe[pad] >= 0) seq->lignes[seq->ligneDe[pad]].notes.push_back(i);
+        }
+    }
     seq->longueur = std::max<jint>(longueur, 1);
     seq->bpm = bpm;
     seq->swingUnite = std::max<jint>(swingUnite, 1);
@@ -333,10 +360,10 @@ JNIEXPORT jfloatArray JNICALL FN(niveaux)(JNIEnv* env, jobject) {
 
 // [tick (négatif pendant le décompte), tour, lecture 0/1, séquence jouée, étape du Song]
 JNIEXPORT jlongArray JNICALL FN(position)(JNIEnv* env, jobject) {
-    jlong r[6] = {gMoteur.positionTick(), gMoteur.positionTour(), gMoteur.enLecture() ? 1 : 0,
-                  gMoteur.seqAffichee(), gMoteur.etapeAffichee(), gMoteur.positionAbs()};
-    jlongArray t = env->NewLongArray(6);
-    env->SetLongArrayRegion(t, 0, 6, r);
+    jlong r[7] = {gMoteur.positionTick(), gMoteur.positionTour(), gMoteur.enLecture() ? 1 : 0,
+                  gMoteur.seqAffichee(), gMoteur.etapeAffichee(), gMoteur.positionAbs(), gMoteur.origine()};
+    jlongArray t = env->NewLongArray(7);
+    env->SetLongArrayRegion(t, 0, 7, r);
     return t;
 }
 

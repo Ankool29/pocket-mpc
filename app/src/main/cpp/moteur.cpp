@@ -467,6 +467,7 @@ void Moteur::arreterInterne(float fs) {
         if (relacheA[p] >= 0) { relacherPad(p, fs, relache(p)); relacheA[p] = -1; }
     for (int i = 0; i < nbRelSynth; ++i) synth.noteOff(relSynth[i].t, relSynth[i].note);
     nbRelSynth = 0;
+    nbRetards = 0;
 }
 
 void Moteur::traiterEvenements(float fs) {
@@ -523,6 +524,8 @@ void Moteur::traiterEvenements(float fs) {
                 {
                     constexpr int64_t M = 16 * TICKS_MESURE;  // multiple de toutes les longueurs de track
                     posAbs = ((posAbs + 1) / M + 1) * M - 1;
+                origineLignes = posAbs + 1;  // les rangées du séquenceur partent du début à chaque PLAY
+                origineAffichee.store(origineLignes);
                 }
                 // Juste avant le premier tick, pour qu'il soit joué dès le premier bloc.
                 posTicks = (e.valeur > 0.5f && !songActif ? -TICKS_MESURE : 0) - 1e-7;
@@ -639,6 +642,9 @@ void Moteur::avancerTick(float fs) {
     for (int i = 0; i < nbRelSynth;)
         if (ticksAbs >= relSynth[i].tick) { synth.noteOff(relSynth[i].t, relSynth[i].note); relSynth[i] = relSynth[--nbRelSynth]; }
         else ++i;
+    for (int i = 0; i < nbRetards;)
+        if (ticksAbs >= retards[i].tick) { const NoteSeq n = retards[i].n; retards[i] = retards[--nbRetards]; jouerNote(n, fs, true); }
+        else ++i;
 }
 
 // Un tick de séquence vient d'être atteint.
@@ -657,10 +663,23 @@ void Moteur::tick(int64_t t, float fs) {
     auto chercher = [s](int64_t tk) {
         return std::lower_bound(s->notes.begin(), s->notes.end(), (int32_t)tk, [](const NoteSeq& n, int32_t v) { return n.tick < v; });
     };
+    auto enLigne = [s](int pad) { return !s->ligneDe.empty() && s->ligneDe[pad] >= 0; };
     // Tracks qui suivent la longueur de la séquence
     for (auto it = chercher(t); it != s->notes.end() && it->tick == t; ++it) {
-        if (!valide(it->pad) || s->longueurTrack[it->pad / PADS_PAR_TRACK] > 0 || it->sauterTour == tour) continue;
+        if (!valide(it->pad) || s->longueurTrack[it->pad / PADS_PAR_TRACK] > 0 || it->sauterTour == tour || enLigne(it->pad)) continue;
         jouerNote(*it, fs);
+    }
+    // Rangées du séquenceur pas à pas : chaque note joue quand le pas courant de sa rangée est le sien
+    for (const auto& l : s->lignes) {
+        const int64_t P = std::max(1, l.pas);
+        for (int32_t k : l.notes) {
+            const NoteSeq& n = s->notes[k];
+            const int64_t pasNote = (n.tick + P / 2) / P, micro = n.tick - pasNote * P;  // décalage fin autour du pas
+            if (pasNote >= l.n) continue;
+            const int64_t ta = posAbs - origineLignes - micro;
+            if (ta < 0 || ta % P != 0) continue;
+            if (pasLigne(l, ta / P) == pasNote) jouerNote(n, fs);
+        }
     }
     // Tracks à longueur propre : elles bouclent sur leur propre durée
     for (int tr = 0; tr < NB_TRACKS; ++tr) {
@@ -668,13 +687,41 @@ void Moteur::tick(int64_t t, float fs) {
         if (lt <= 0) continue;
         const int64_t tt = posAbs % lt, tourT = posAbs / lt;
         for (auto it = chercher(tt); it != s->notes.end() && it->tick == tt; ++it) {
-            if (it->pad / PADS_PAR_TRACK != tr || it->sauterTour == tourT) continue;
+            if (it->pad / PADS_PAR_TRACK != tr || it->sauterTour == tourT || enLigne(it->pad)) continue;
             jouerNote(*it, fs);
         }
     }
 }
 
-void Moteur::jouerNote(const NoteSeq& n, float fs) {
+// Pas joué par une rangée au k-ième pas depuis le départ, selon son sens.
+int Moteur::pasLigne(const Sequence::Ligne& l, int64_t k) const {
+    const int64_t n = std::max(1, l.n);
+    switch (l.sens) {
+        case 1: return (int)(n - 1 - k % n);
+        case 2: { const int64_t c = std::max<int64_t>(1, 2 * n - 2); const int64_t r = k % c; return (int)(r < n ? r : c - r); }
+        case 3: { uint32_t h = (uint32_t)(k * 2654435761u) ^ (uint32_t)(l.pad * 40503u); h ^= h >> 13; h *= 0x5bd1e995u; h ^= h >> 15; return (int)(h % (uint32_t)n); }
+        default: return (int)(k % n);
+    }
+}
+
+void Moteur::jouerNote(const NoteSeq& n, float fs) { jouerNote(n, fs, false); }
+
+void Moteur::jouerNote(const NoteSeq& n, float fs, bool brut) {
+    if (!brut) {
+        if (n.proba < 0.999f) {  // probabilité du pas
+            alea = alea * 1664525u + 1013904223u;
+            if ((alea >> 8) * (1.f / 16777216.f) >= n.proba) return;
+        }
+        if (n.ratchet > 1) {  // ratchet : r coups rapides dans la durée de la note
+            const int r = std::min(n.ratchet, 8);
+            const int64_t d = std::max<int64_t>(r, n.longueur > 0 ? n.longueur : PPQN / 4), sous = d / r;
+            NoteSeq c = n;
+            c.longueur = (int32_t)std::max<int64_t>(1, sous / 2);
+            for (int i = 1; i < r && nbRetards < 64; ++i) retards[nbRetards++] = {ticksAbs + i * sous, c};
+            jouerNote(c, fs, true);
+            return;
+        }
+    }
     demarrerVoix({JOUER, n.pad, n.velocite, -1.f, -1.f, n.accord, 0}, fs);
     if (synth.actif(n.pad / PADS_PAR_TRACK)) {  // chaque note de synthé a son propre relâchement
         if (nbRelSynth < 64) relSynth[nbRelSynth++] = {ticksAbs + (n.longueur > 0 ? n.longueur : PPQN / 4), n.pad / PADS_PAR_TRACK, 60.f + n.accord};

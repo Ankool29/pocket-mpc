@@ -79,6 +79,8 @@ object Moteur {
         index: Int, ticks: IntArray, pads: IntArray, velocites: FloatArray, longueurs: IntArray,
         sauts: LongArray, accords: FloatArray, longueur: Int, bpm: Float, swingUnite: Int, swing: Int,
         longueursTracks: IntArray, // en ticks, 0 = la track suit la séquence
+        probas: FloatArray, ratchets: IntArray,
+        lignes: IntArray, // (pad, pas, nombre de pas, sens) par rangée du séquenceur pas à pas
     )
     external fun publierSong(sequences: IntArray, repetitions: IntArray)
     external fun definirModeSong(actif: Boolean)

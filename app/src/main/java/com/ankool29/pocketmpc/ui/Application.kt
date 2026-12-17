@@ -41,6 +41,9 @@ import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.rememberDrawerState
+import com.ankool29.pocketmpc.modele.Ligne
+import com.ankool29.pocketmpc.modele.Sequenceur
+import androidx.compose.ui.text.style.TextAlign
 import android.view.HapticFeedbackConstants
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -120,7 +123,7 @@ import kotlin.math.roundToInt
 /** Pages de l'application. */
 enum class Page(val titre: String) {
     PRINCIPALE(""), PADS("Pads"), TEMPO("Tempo"), PAD_EDIT("Pad Edit"), CHOP("Chop"),
-    PAD_MIX("Pad Mix"), MOD("Mod"), FX("FX"), EDIT("Édit"), BROWSER("Browser"), MUTE("Mute"), SEQUENCES("Séquences"), GRILLE("Grille"), MIXER("Mixer"), SAMPLER("Sampler"), SYNTH("Synth"), PROJETS("Projets"),
+    PAD_MIX("Pad Mix"), MOD("Mod"), FX("FX"), EDIT("Édit"), BROWSER("Browser"), MUTE("Mute"), SEQUENCES("Séquences"), GRILLE("Séquenceur"), MIXER("Mixer"), SAMPLER("Sampler"), SYNTH("Synth"), PROJETS("Projets"),
 }
 
 class EtatUi {
@@ -140,6 +143,7 @@ class EtatUi {
     var seqJouee by mutableIntStateOf(0)
     var latence by mutableFloatStateOf(-1f)
     var posAbs by mutableLongStateOf(0L)
+    var origine = 0L // départ des rangées du séquenceur pas à pas
     val vu = mutableStateListOf(*Array(Projet.NB_TRACKS) { 0f }) // niveaux affichés des vumètres
     val browser = EtatBrowser()
     var ongletMute by mutableIntStateOf(0)
@@ -148,6 +152,7 @@ class EtatUi {
     var ongletFx by mutableIntStateOf(0)
     var pageMod by mutableIntStateOf(0)
     var menuOuvert by mutableStateOf(false)
+    val oxi = EtatOxi()
     val voiesLatch = mutableListOf<Int>() // voies d'arpège gardées par LATCH
     var etapeSong by mutableIntStateOf(0)
     var muteSolo by mutableStateOf(false) // la grille Mute met en solo au lieu de couper
@@ -184,6 +189,7 @@ fun Application(projet: Projet) {
                 actions.forEach { it() }
             }
             etat.posAbs = pos[5]
+            etat.origine = pos.getOrElse(6) { 0L }
             if (etat.lecture && pos[0] >= 0) Mod.rejouer(projet, etat.seqJouee, pos[0])
             if (n++ % 40 == 0) etat.latence = Moteur.latenceMs()
             val niv = Moteur.niveaux()
@@ -233,7 +239,7 @@ fun Application(projet: Projet) {
         when (etat.page) {
             Page.PRINCIPALE -> PagePrincipale(projet, etat)
             Page.PADS -> PagePads(projet, etat)
-            Page.GRILLE -> PageGrille(projet, etat)
+            Page.GRILLE -> PageSequenceurOxi(projet, etat)
             else -> PageSecondaire(projet, etat, bibliotheque)
         }
     }
@@ -284,7 +290,7 @@ private fun MenuLateral(projet: Projet, etat: EtatUi, aller: (Page) -> Unit) {
             Entree("▤", "Song", "Séquences et Song", Page.SEQUENCES)
             Entree("◎", "Mod", "16 encodeurs façon E16", Page.MOD)
             Entree("✎", "Édit track", "Nom et type de la track", Page.EDIT)
-            Entree("▦", "Grille", "Éditeur de notes", Page.GRILLE)
+            Entree("▦", "Séquenceur", "Pas à pas façon OXI One", Page.GRILLE)
             Entree("♩", "Tempo", "BPM, swing, métronome", Page.TEMPO)
             Titre("Sons")
             Entree("⌕", "Browser", "Charger un son dans le pad", Page.BROWSER)
@@ -1048,266 +1054,354 @@ private fun ColumnScope.PageSecondaire(projet: Projet, etat: EtatUi, bib: Biblio
     }
 }
 
-// ---------- Grille (éditeur de coups) ----------
+// ---------- Séquenceur pas à pas façon OXI One (paysage) ----------
 
-/** Lignes de la grille : les 16 pads de la banque (drum) ou 16 demi-tons à partir de l'octave (keygroup). Ligne 0 en bas. */
-private fun cleLigne(projet: Projet, etat: EtatUi, ligne: Int): Pair<Int, Float> {
-    val base = projet.trackActive * Projet.PADS_PAR_TRACK
-    return if (projet.tracks[projet.trackActive].type == 1) base to (12 * etat.octave + ligne).toFloat()
-    else base + etat.banque * 16 + ligne to 0f
+private val PAS_OXI = listOf(12 to "1/32", 16 to "1/16T", 24 to "1/16", 32 to "1/8T", 48 to "1/8", 96 to "1/4")
+private val SENS_OXI = listOf("→ Avant", "← Arrière", "↔ Aller-retour", "? Aléatoire")
+private val MODES_OXI = listOf("Multitrack", "Mono", "Poly", "Chord")
+
+/** État de l'écran du séquenceur : mode, page, rangées visibles, pas choisi, presse-papiers. */
+class EtatOxi {
+    var mode by mutableIntStateOf(2) // pour les keygroups : 1 Mono, 2 Poly, 3 Chord
+    var page by mutableIntStateOf(0)
+    var moitie by mutableIntStateOf(0) // drum : pads 1-8 ou 9-16 de la banque
+    var decal by mutableIntStateOf(0) // keygroup : première rangée (degré ou demi-ton)
+    var rangee by mutableIntStateOf(0) // rangée choisie (0 = haut)
+    var choisi by mutableStateOf<Pair<Int, Int>?>(null) // (pad de la rangée, pas) dont on règle les paramètres
+    var collage by mutableStateOf<List<Note>?>(null) // pas copié (ticks relatifs au début du pas)
+    var pageCopiee: List<Note>? = null
+    var versionLocale by mutableIntStateOf(0)
 }
 
-private fun ligneDe(projet: Projet, etat: EtatUi, n: Note): Int {
-    val base = projet.trackActive * Projet.PADS_PAR_TRACK
-    if (n.pad / Projet.PADS_PAR_TRACK != projet.trackActive) return -1
-    return if (projet.tracks[projet.trackActive].type == 1) {
-        if (n.pad != base) -1 else (n.accord.roundToInt() - 12 * etat.octave).takeIf { it in 0..15 } ?: -1
-    } else (n.pad - base - etat.banque * 16).takeIf { it in 0..15 } ?: -1
+private fun actionRec(projet: Projet, etat: EtatUi) {
+    val rec = !etat.enregistrement
+    etat.enregistrement = rec
+    Moteur.definirEnregistrement(rec)
+    if (rec) {
+        projet.memoriserPourAnnuler()
+        if (!etat.lecture) { Moteur.demarrerLecture(projet.sequence.decompte); etat.lecture = true }
+    }
 }
+private fun actionPlay(etat: EtatUi) { if (!etat.lecture) { Moteur.demarrerLecture(false); etat.lecture = true } }
+private fun actionStop(etat: EtatUi) {
+    Moteur.arreterLecture(); etat.lecture = false; etat.enregistrement = false; Moteur.definirEnregistrement(false)
+}
+
+private fun pasDe(tick: Int, pas: Int) = Math.floorDiv(tick + pas / 2, pas)
 
 @Composable
-private fun ColumnScope.PageGrille(projet: Projet, etat: EtatUi) {
-    EnTete(projet, etat, "Grille")
+private fun PageSequenceurOxi(projet: Projet, etat: EtatUi) {
+    val act = LocalContext.current as? Activity
+    DisposableEffect(Unit) {
+        act?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        onDispose { act?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT }
+    }
+    val o = etat.oxi
     projet.versionSeq
+    o.versionLocale
     val s = projet.sequence
     val t = projet.trackActive
-    val keygroup = projet.tracks[t].type == 1
-    val l = s.longueurTrack(t)
-    val pasGrille = Quantif.GRILLES.getOrNull(s.grille)?.first?.takeIf { it > 0 } ?: 1
-    var crayon by remember { mutableStateOf(true) }
-    var zoom by remember { mutableIntStateOf(1) } // facteur de zoom : 1 = toute la boucle
-    var debut by remember { mutableIntStateOf(0) } // premier tick visible
-    var velNouvelle by remember { mutableStateOf(1f) }
-    var ligneChoisie by remember { mutableIntStateOf(0) }
-    val choisies = remember { mutableStateListOf<Note>() }
-    val vue = (l / zoom).coerceAtLeast(minOf(l, Quantif.PPQN)) // au plus près : un temps
-    debut = debut.coerceIn(0, (l - vue).coerceAtLeast(0))
+    val tr = projet.tracks[t]
+    val base = t * Projet.PADS_PAR_TRACK
+    val keygroup = tr.type == 1
+    val mode = if (keygroup) o.mode.coerceIn(1, 3) else 0
+    val defaut = Ligne(24, (s.longueur / 24).coerceIn(1, 64), 0)
+    fun ligneDe(pad: Int) = s.lignes[pad] ?: defaut
+    /** Pad de la rangée [r] (0 = haut) et note (décalage) qu'elle représente. */
+    fun rangee(r: Int): Pair<Int, Float> = if (!keygroup) base + etat.banque * 16 + o.moitie * 8 + r to 0f
+    else base to Gammes.accord(7 - r + o.decal, etat.octave, tr.gamme, tr.tonique)
+    fun modifier(action: Sequenceur.() -> Unit) { projet.modifierSequence(true, action); o.versionLocale++ }
+    fun notesAuPas(pad: Int, pas: Int, step: Int) = s.notes.filter { it.pad == pad && pasDe(it.tick, pas) == step }
 
-    // Barre d'outils
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Choix("✎ CRAYON", crayon, Modifier.weight(1f), taille = 13) { crayon = true; choisies.clear() }
-        Choix("▢ SÉLECTION", !crayon, Modifier.weight(1f), taille = 13) { crayon = false }
-        Text("TC ${Quantif.GRILLES.getOrNull(s.grille)?.second ?: "Off"}", color = Couleurs.Cyan, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-    }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("ZOOM", color = Couleurs.Texte2, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-        for ((z, nom) in listOf(1 to "Tout", 2 to "×2", 4 to "×4", 8 to "×8")) Choix(nom, zoom == z, Modifier.weight(1f), taille = 13) { zoom = z; debut = 0 }
-        Bouton("◀", Modifier.width(44.dp), active = debut > 0) { debut -= vue }
-        Bouton("▶", Modifier.width(44.dp), active = debut + vue < l) { debut += vue }
-    }
-    if (!keygroup) Banques(etat) else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("OCTAVE", color = Couleurs.Texte2, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-        Bouton("−", Modifier.width(48.dp)) { etat.octave = (etat.octave - 1).coerceAtLeast(-3) }
-        Text("${etat.octave}", color = Couleurs.Cyan, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-        Bouton("+", Modifier.width(48.dp)) { etat.octave = (etat.octave + 1).coerceAtMost(3) }
-    }
-
-    val notesVisibles = s.notes.filter { ligneDe(projet, etat, it) >= 0 && it.tick < l }
-    val tete = when {
-        !etat.lecture || etat.tick < 0 -> -1L
-        s.longueursTracks[t] > 0 -> Math.floorMod(etat.posAbs, l.toLong())
-        else -> etat.tick
-    }
-    val vueAct by rememberUpdatedState(vue)
-    val debutAct by rememberUpdatedState(debut)
-    val crayonAct by rememberUpdatedState(crayon)
-    val pasAct by rememberUpdatedState(pasGrille)
-    val velAct by rememberUpdatedState(velNouvelle)
-    val lAct by rememberUpdatedState(l)
-
-    Row(Modifier.fillMaxWidth().weight(1f)) {
-        // Noms des lignes (touche : choisir la ligne et écouter)
-        Column(Modifier.width(62.dp).fillMaxHeight()) {
-            for (lig in 15 downTo 0) {
-                val (pad, accord) = cleLigne(projet, etat, lig)
-                val nom = if (keygroup) "%+d".format(accord.roundToInt()) else Projet.nomPad(pad)
-                val plein = keygroup || projet.pads[pad].source != null
-                Box(
-                    Modifier.weight(1f).fillMaxWidth().padding(1.dp).clip(RoundedCornerShape(4.dp))
-                        .background(if (lig == ligneChoisie) Couleurs.RougeSombre else if (plein) Couleurs.Pad else Couleurs.PadVide)
-                        .clickable {
-                            ligneChoisie = lig
-                            if (!keygroup) etat.padLocal = pad % Projet.PADS_PAR_TRACK
-                            Moteur.jouerAccord(pad, 0.9f, accord)
-                        },
-                    contentAlignment = Alignment.CenterStart,
-                ) { Text(nom, color = if (plein) Couleurs.Texte else Couleurs.Texte2, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 4.dp), maxLines = 1) }
+    Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // --- Panneau de gauche : retour, mode, pages, rangées, transport
+        Column(Modifier.width(118.dp).fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Box(Modifier.size(40.dp).clip(RoundedCornerShape(8.dp)).background(Couleurs.Entete).clickable { etat.page = Page.PRINCIPALE }, contentAlignment = Alignment.Center) {
+                    Text("←", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                }
+                Column {
+                    Text("SEQ", color = Couleurs.Texte2, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text(tr.nom, color = Couleurs.Texte, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            if (keygroup) for (m in 1..3) Choix(MODES_OXI[m], mode == m, Modifier.fillMaxWidth(), taille = 12) { o.mode = m; o.choisi = null }
+            else Text("MULTITRACK", color = Couleurs.Cyan, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Titre("Page")
+            for (ligne in (0 until 4).chunked(2)) Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                for (p in ligne) Choix("${p + 1}", o.page == p, Modifier.weight(1f), taille = 13) { o.page = p }
+            }
+            if (!keygroup) {
+                Titre("Pads")
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { for (b in 0 until 4) Choix(LETTRES[b].toString(), etat.banque == b, Modifier.weight(1f), taille = 12) { etat.banque = b } }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Choix("1-8", o.moitie == 0, Modifier.weight(1f), taille = 12) { o.moitie = 0 }
+                    Choix("9-16", o.moitie == 1, Modifier.weight(1f), taille = 12) { o.moitie = 1 }
+                }
+            } else {
+                Titre("Rangées")
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Bouton("▲", Modifier.weight(1f), taille = 13) { o.decal += 1 }
+                    Bouton("▼", Modifier.weight(1f), taille = 13) { o.decal -= 1 }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Bouton("−", Modifier.weight(1f), taille = 13) { etat.octave = (etat.octave - 1).coerceAtLeast(-3) }
+                    Text("Oct ${etat.octave}", color = Couleurs.Cyan, fontSize = 12.sp)
+                    Bouton("+", Modifier.weight(1f), taille = 13) { etat.octave = (etat.octave + 1).coerceAtMost(3) }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Bouton("●", Modifier.weight(1f), couleur = if (etat.enregistrement) Couleurs.Rouge else Couleurs.Pad, taille = 14) { actionRec(projet, etat) }
+                Bouton("▶", Modifier.weight(1f), couleur = if (etat.lecture) Couleurs.Vert else Couleurs.Pad, taille = 14) { actionPlay(etat) }
+                Bouton("■", Modifier.weight(1f), taille = 14) { actionStop(etat) }
             }
         }
-        Canvas(
-            Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(6.dp)).background(Color.Black)
-                .pointerInput(t, etat.banque, etat.octave, s) {
-                    awaitPointerEventScope {
-                        while (true) {
-                            val bas = awaitPointerEvent().changes.firstOrNull { it.pressed && !it.previousPressed } ?: continue
-                            val w = size.width.toFloat()
-                            val hl = size.height / 16f
-                            fun tickA(x: Float) = (debutAct + x / w * vueAct).toInt()
-                            fun ligneA(y: Float) = (15 - (y / hl).toInt()).coerceIn(0, 15)
-                            val l0 = ligneA(bas.position.y)
-                            val t0 = tickA(bas.position.x)
-                            val tol = (vueAct * 14f / w).toInt().coerceAtLeast(pasAct / 2) // ~14 px
-                            // Note touchée : même ligne, entre son début (moins une marge) et sa fin
-                            val touchee = s.notes.lastOrNull { n ->
-                                ligneDe(projet, etat, n) == l0 && t0 >= n.tick - tol && t0 <= n.tick + maxOf(n.longueur, tol)
-                            }
-                            var deplace = false
-                            var origine: List<Note> = emptyList()
-                            var courant: List<Note> = emptyList()
-                            val depart = bas.position
-                            while (true) {
-                                val ev = awaitPointerEvent()
-                                val c = ev.changes.firstOrNull { it.id == bas.id } ?: break
-                                if (!c.pressed) break
-                                val dx = c.position.x - depart.x
-                                val dy = c.position.y - depart.y
-                                if (!deplace && (abs(dx) > viewConfiguration.touchSlop || abs(dy) > viewConfiguration.touchSlop)) {
-                                    deplace = true
-                                    if (touchee != null) {
-                                        projet.memoriserPourAnnuler()
-                                        origine = if (choisies.any { it === touchee }) choisies.toList() else listOf(touchee)
-                                        courant = origine
+
+        // --- Grille 16 pas x 8 rangées
+        val rangees = (0 until 8).map { rangee(it) }
+        val padChoix = rangees[o.rangee.coerceIn(0, 7)].first
+        Column(Modifier.weight(1f).fillMaxHeight()) {
+            Row(Modifier.weight(1f)) {
+                Column(Modifier.width(54.dp).fillMaxHeight()) {
+                    rangees.forEachIndexed { r, (pad, acc) ->
+                        val nom = if (keygroup) (if (mode == 3) Gammes.nomAccord(Gammes.accords(7 - r + o.decal, etat.octave, tr.gamme, tr.tonique, tr.typeAccord, tr.renversement)) else Gammes.nomNote(acc))
+                        else Projet.nomPad(pad) + " " + projet.pads[pad].nom.take(5)
+                        Box(
+                            Modifier.weight(1f).fillMaxWidth().padding(1.dp).clip(RoundedCornerShape(4.dp))
+                                .background(if (r == o.rangee) Couleurs.RougeSombre else Couleurs.PadVide)
+                                .clickable { o.rangee = r; if (!keygroup) etat.padLocal = pad % Projet.PADS_PAR_TRACK; Moteur.jouerAccord(pad, 0.8f, acc) },
+                            contentAlignment = Alignment.CenterStart,
+                        ) { Text(nom, color = Couleurs.Texte, fontSize = 10.sp, maxLines = 1, modifier = Modifier.padding(start = 3.dp)) }
+                    }
+                }
+                val choisiAct by rememberUpdatedState(o.choisi)
+                Canvas(
+                    Modifier.weight(1f).fillMaxHeight().pointerInput(t, mode, etat.banque, o.moitie, o.decal, o.page, projet.seqCourante, tr.gamme, tr.tonique, etat.octave, tr.typeAccord, tr.renversement) {
+                        fun cellule(p: Offset): Pair<Int, Int> = ((p.y / (size.height / 8f)).toInt().coerceIn(0, 7)) to (o.page * 16 + (p.x / (size.width / 16f)).toInt().coerceIn(0, 15))
+                        detectTapGestures(
+                            onTap = { p ->
+                                val (r, step) = cellule(p)
+                                o.rangee = r
+                                val (pad, acc) = rangee(r)
+                                val l = ligneDe(pad)
+                                if (step >= l.n) return@detectTapGestures
+                                val debut = step * l.pas
+                                val presse = o.collage
+                                if (presse != null) { // coller le pas copié
+                                    modifier {
+                                        notes.removeAll { it.pad == pad && pasDe(it.tick, l.pas) == step }
+                                        notes.addAll(presse.map { it.copy(tick = debut + it.tick, pad = if (keygroup) it.pad else pad, sauterTour = -1) })
+                                    }
+                                    return@detectTapGestures
+                                }
+                                val ici = notesAuPas(pad, l.pas, step)
+                                when (mode) {
+                                    0 -> modifier { if (ici.isNotEmpty()) notes.removeAll { n -> ici.any { it === n } } else notes.add(Note(debut, pad, 0.8f, l.pas)) }
+                                    1 -> { // Mono : une seule note par pas
+                                        val meme = ici.any { kotlin.math.abs(it.accord - acc) < 0.01f }
+                                        modifier { notes.removeAll { n -> ici.any { it === n } }; if (!meme) notes.add(Note(debut, pad, 0.8f, l.pas, -1, acc)) }
+                                    }
+                                    2 -> { // Poly : chaque hauteur se bascule
+                                        val meme = ici.filter { kotlin.math.abs(it.accord - acc) < 0.01f }
+                                        modifier { if (meme.isNotEmpty()) notes.removeAll { n -> meme.any { it === n } } else notes.add(Note(debut, pad, 0.8f, l.pas, -1, acc)) }
+                                    }
+                                    else -> { // Chord : un accord de la gamme par pas
+                                        val acs = Gammes.accords(7 - r + o.decal, etat.octave, tr.gamme, tr.tonique, tr.typeAccord, tr.renversement)
+                                        val meme = ici.isNotEmpty() && kotlin.math.abs(ici.minOf { it.accord } - acs.min()) < 0.01f
+                                        modifier { notes.removeAll { n -> ici.any { it === n } }; if (!meme) acs.forEach { notes.add(Note(debut, pad, 0.8f, l.pas, -1, it)) } }
                                     }
                                 }
-                                if (deplace) {
-                                    if (origine.isNotEmpty()) {
-                                        // Déplacer la note (ou la sélection), aimantée sur la grille
-                                        val dt = (dx / w * vueAct / pasAct).roundToInt() * pasAct
-                                        val dl = -(dy / hl).roundToInt()
-                                        val nouvelles = origine.map { n ->
-                                            val lg = (ligneDe(projet, etat, n) + dl).coerceIn(0, 15)
-                                            val (pad, accord) = cleLigne(projet, etat, lg)
-                                            n.copy(tick = (n.tick + dt).coerceIn(0, lAct - 1), pad = pad, accord = accord, sauterTour = -1)
-                                        }
-                                        val anciennes = courant
-                                        projet.modifierSequence {
-                                            notes.removeAll { n -> anciennes.any { it === n } }
-                                            notes.addAll(nouvelles)
-                                        }
-                                        courant = nouvelles
-                                        if (choisies.isNotEmpty()) { choisies.clear(); choisies.addAll(nouvelles) }
-                                    } else if (vueAct < lAct) {
-                                        // Glisser dans le vide : faire défiler
-                                        debut = (debut - (c.position.x - c.previousPosition.x) / w * vueAct).roundToInt().coerceIn(0, lAct - vueAct)
-                                    }
-                                    c.consume()
+                                if (!etat.lecture && (ici.isEmpty() || mode == 2)) Moteur.jouerAccord(pad, 0.8f, acc)
+                            },
+                            onLongPress = { p ->
+                                val (r, step) = cellule(p)
+                                o.rangee = r
+                                val pad = rangee(r).first
+                                if (notesAuPas(pad, ligneDe(pad).pas, step).isNotEmpty()) o.choisi = pad to step
+                            },
+                        )
+                    },
+                ) {
+                    val w = size.width / 16f
+                    val h = size.height / 8f
+                    for (r in 0 until 8) {
+                        val (pad, acc) = rangees[r]
+                        val l = ligneDe(pad)
+                        val notesR = s.notes.filter { it.pad == pad }
+                        for (c in 0 until 16) {
+                            val step = o.page * 16 + c
+                            val x = c * w
+                            val y = r * h
+                            val dans = step < l.n
+                            var fond = if (!dans) Color(0xFF151517) else if (step / 4 % 2 == 0) Couleurs.Pad else Color(0xFF303036)
+                            val ici = if (dans) notesR.filter { pasDe(it.tick, l.pas) == step } else emptyList()
+                            val actif = when (mode) {
+                                0 -> ici.isNotEmpty()
+                                3 -> ici.isNotEmpty() && kotlin.math.abs(ici.minOf { it.accord } - Gammes.accords(7 - r + o.decal, etat.octave, tr.gamme, tr.tonique, tr.typeAccord, tr.renversement).min()) < 0.01f
+                                else -> ici.any { kotlin.math.abs(it.accord - acc) < 0.01f }
+                            }
+                            drawRect(fond, Offset(x + 1.5f, y + 1.5f), Size(w - 3f, h - 3f))
+                            if (actif) {
+                                val n = if (mode == 0) ici.first() else ici.firstOrNull { kotlin.math.abs(it.accord - acc) < 0.01f } ?: ici.first()
+                                val a = 0.35f + 0.65f * n.velocite.coerceIn(0f, 1f)
+                                drawRect(Couleurs.Rouge.copy(alpha = if (n.proba < 1f) a * 0.55f else a), Offset(x + 1.5f, y + 1.5f), Size(w - 3f, h - 3f))
+                                if (n.proba < 1f) drawRect(Color.White.copy(alpha = 0.7f), Offset(x + 4f, y + 4f), Size((w - 8f) * n.proba, 3f))
+                                for (k in 1 until n.ratchet.coerceAtMost(4)) drawCircle(Color.White, 2.5f, Offset(x + 6f + (k - 1) * 7f, y + h - 7f))
+                                val micro = n.tick - step * l.pas
+                                if (micro != 0) drawRect(Couleurs.Jaune, Offset(x + w / 2f + micro.toFloat() / l.pas * w - 1.5f, y + h - 4f), Size(3f, 3f))
+                            }
+                            if (choisiAct?.let { it.first == pad && it.second == step } == true) drawRect(Couleurs.Jaune, Offset(x + 1.5f, y + 1.5f), Size(w - 3f, h - 3f), style = Stroke(3f))
+                        }
+                        // Tête de lecture
+                        if (etat.lecture && etat.tick >= 0) {
+                            // Pas joué par la rangée : même calcul que le moteur (sauf le sens aléatoire)
+                            val stepJoue = if (pad !in s.lignes) (etat.tick / l.pas).toInt() else {
+                                val k = Math.floorDiv(etat.posAbs - etat.origine, l.pas.toLong())
+                                val n = l.n.toLong()
+                                when (l.sens) {
+                                    0 -> Math.floorMod(k, n).toInt()
+                                    1 -> (n - 1 - Math.floorMod(k, n)).toInt()
+                                    2 -> { val c = maxOf(1L, 2 * n - 2); val r2 = Math.floorMod(k, c); (if (r2 < n) r2 else c - r2).toInt() }
+                                    else -> -1
                                 }
                             }
-                            if (!deplace) {
-                                ligneChoisie = l0
-                                val (pad, accord) = cleLigne(projet, etat, l0)
-                                if (!keygroup) etat.padLocal = pad % Projet.PADS_PAR_TRACK
-                                when {
-                                    touchee != null && crayonAct -> { projet.modifierSequence(true) { notes.removeAll { it === touchee } }; choisies.removeAll { it === touchee } }
-                                    touchee != null -> if (!choisies.removeAll { it === touchee }) choisies.add(touchee)
-                                    crayonAct -> {
-                                        val tk = (t0 / pasAct) * pasAct
-                                        if (tk < lAct) {
-                                            projet.modifierSequence(true) { notes.add(Note(tk, pad, velAct, pasAct, -1, accord)) }
-                                            Moteur.jouerAccord(pad, velAct, accord)
-                                        }
-                                    }
-                                    else -> choisies.clear()
+                            if (stepJoue in (o.page * 16) until (o.page * 16 + 16)) drawRect(Couleurs.Vert.copy(alpha = 0.35f), Offset((stepJoue - o.page * 16) * w, y), Size(w, h))
+                        }
+                    }
+                }
+            }
+            if (o.collage != null) Row(Modifier.fillMaxWidth().background(Couleurs.Jaune).padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("COLLER : touche les pas où coller", color = Color.Black, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Bouton("Terminé", taille = 12) { o.collage = null }
+            }
+        }
+
+        // --- Panneau de droite : réglages du pas choisi, ou de la rangée
+        Column(Modifier.width(190.dp).fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            val sel = o.choisi
+            if (sel != null) {
+                val (pad, step) = sel
+                val l = ligneDe(pad)
+                val ici = notesAuPas(pad, l.pas, step)
+                if (ici.isEmpty()) { o.choisi = null; return@Column }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("PAS ${step + 1}", color = Couleurs.Cyan, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    Bouton("✓", taille = 13) { o.choisi = null }
+                }
+                fun changer(f: (Note) -> Note) = modifier {
+                    val vieux = notes.filter { n -> ici.any { it === n } }
+                    notes.removeAll { n -> ici.any { it === n } }
+                    notes.addAll(vieux.map(f))
+                }
+                val n0 = ici.first()
+                MiniReglage("Vélocité", n0.velocite, 0.05f..1f, "${(n0.velocite * 127).roundToInt()}") { v -> changer { it.copy(velocite = v) } }
+                MiniReglage("Durée", n0.longueur.toFloat() / l.pas, 0.1f..4f, "%.1f pas".format(n0.longueur.toFloat() / l.pas)) { v -> changer { it.copy(longueur = maxOf(1, (v * l.pas).roundToInt())) } }
+                MiniReglage("Probabilité", n0.proba, 0f..1f, "${(n0.proba * 100).roundToInt()} %") { v -> changer { it.copy(proba = v) } }
+                val micro = (n0.tick - step * l.pas).toFloat() / l.pas
+                MiniReglage("Décalage", micro, -0.45f..0.45f, "%+d %%".format((micro * 100).roundToInt())) { v -> changer { it.copy(tick = step * l.pas + (v * l.pas).roundToInt()) } }
+                Text("RATCHET", color = Couleurs.Texte2, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    for (k in 1..4) Choix("$k", n0.ratchet == k, Modifier.weight(1f), taille = 12) { changer { it.copy(ratchet = k) } }
+                }
+                if (keygroup) Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("OCTAVE", color = Couleurs.Texte2, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    Bouton("−", Modifier.width(40.dp), taille = 13) { changer { it.copy(accord = it.accord - 12f) } }
+                    Bouton("+", Modifier.width(40.dp), taille = 13) { changer { it.copy(accord = it.accord + 12f) } }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Bouton("Copier", Modifier.weight(1f), taille = 12) { o.collage = ici.map { it.copy(tick = it.tick - step * l.pas) }; o.choisi = null }
+                    Bouton("Effacer", Modifier.weight(1f), couleur = Couleurs.PadVide, taille = 12) { modifier { notes.removeAll { n -> ici.any { it === n } } }; o.choisi = null }
+                }
+            } else {
+                val l = ligneDe(padChoix)
+                Text(if (keygroup) "TRACK ${tr.nom}" else "RANGÉE ${Projet.nomPad(padChoix)} ${projet.pads[padChoix].nom}", color = Couleurs.Cyan, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                fun regler(nouv: Ligne) = modifier {
+                    // Changer la taille du pas recale les notes de la rangée sur la nouvelle grille
+                    if (nouv.pas != l.pas) {
+                        val vieux = notes.filter { it.pad == padChoix }
+                        notes.removeAll { it.pad == padChoix }
+                        notes.addAll(vieux.map { n -> val st = pasDe(n.tick, l.pas); n.copy(tick = st * nouv.pas + (n.tick - st * l.pas) * nouv.pas / l.pas, longueur = maxOf(1, n.longueur * nouv.pas / l.pas)) })
+                    }
+                    if (nouv == defaut) lignes.remove(padChoix) else lignes[padChoix] = nouv
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Bouton("−", Modifier.width(38.dp), taille = 13) { regler(l.copy(n = (l.n - 1).coerceAtLeast(1))) }
+                    Text("${l.n} pas", color = Couleurs.Texte, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), textAlign = TextAlign.Center)
+                    Bouton("+", Modifier.width(38.dp), taille = 13) { regler(l.copy(n = (l.n + 1).coerceAtMost(64))) }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { for (n in listOf(8, 16, 32, 64)) Choix("$n", l.n == n, Modifier.weight(1f), taille = 11) { regler(l.copy(n = n)) } }
+                MenuValeur("Pas ${PAS_OXI.firstOrNull { it.first == l.pas }?.second ?: "1/16"}", PAS_OXI.map { it.second to it.first }, modifier = Modifier.fillMaxWidth()) { regler(l.copy(pas = it)) }
+                MenuValeur(SENS_OXI[l.sens.coerceIn(0, 3)], SENS_OXI.mapIndexed { i, n -> n to i }, modifier = Modifier.fillMaxWidth()) { regler(l.copy(sens = it)) }
+                Titre("Transformer")
+                fun transformer(f: (Int) -> Int?) = modifier {
+                    val vieux = notes.filter { it.pad == padChoix }
+                    notes.removeAll { it.pad == padChoix }
+                    notes.addAll(vieux.mapNotNull { n -> val st = pasDe(n.tick, l.pas); f(st)?.let { ns -> n.copy(tick = ns * l.pas + (n.tick - st * l.pas), sauterTour = -1) } })
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Bouton("◀", Modifier.weight(1f), taille = 13) { transformer { Math.floorMod(it - 1, l.n) } }
+                    Bouton("▶", Modifier.weight(1f), taille = 13) { transformer { Math.floorMod(it + 1, l.n) } }
+                    Bouton("⇄", Modifier.weight(1f), taille = 13) { transformer { if (it < l.n) l.n - 1 - it else null } }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Bouton("Aléatoire", Modifier.weight(1f), taille = 12) {
+                        val r = java.util.Random()
+                        modifier {
+                            notes.removeAll { it.pad == padChoix }
+                            for (st in 0 until l.n) {
+                                if (!keygroup) { if (r.nextFloat() < 0.3f) notes.add(Note(st * l.pas, padChoix, 0.5f + 0.5f * r.nextFloat(), l.pas)) }
+                                else if (r.nextFloat() < 0.5f) {
+                                    val deg = r.nextInt(8) + o.decal
+                                    if (mode == 3) Gammes.accords(deg, etat.octave, tr.gamme, tr.tonique, tr.typeAccord, tr.renversement).forEach { notes.add(Note(st * l.pas, padChoix, 0.8f, l.pas, -1, it)) }
+                                    else notes.add(Note(st * l.pas, padChoix, 0.6f + 0.4f * r.nextFloat(), l.pas, -1, Gammes.accord(deg, etat.octave, tr.gamme, tr.tonique)))
                                 }
                             }
                         }
                     }
-                },
-        ) {
-            val w = size.width
-            val h = size.height
-            val hl = h / 16f
-            fun x(tk: Int) = (tk - debut).toFloat() / vue * w
-            // Ligne choisie et rangées alternées
-            for (lig in 0 until 16) {
-                val y = h - (lig + 1) * hl
-                if (lig == ligneChoisie) drawRect(Couleurs.RougeSombre.copy(alpha = 0.35f), Offset(0f, y), Size(w, hl))
-                drawLine(Couleurs.Bord.copy(alpha = 0.5f), Offset(0f, y), Offset(w, y), 1f)
-            }
-            // Lignes de grille, temps et mesures
-            val pasTrait = if (vue / pasGrille > 64) Quantif.PPQN else pasGrille
-            var tk = (debut / pasTrait) * pasTrait
-            while (tk <= debut + vue) {
-                val c = when { tk % Quantif.TICKS_MESURE == 0 -> Couleurs.Texte2; tk % Quantif.PPQN == 0 -> Couleurs.Bord; else -> Couleurs.Bord.copy(alpha = 0.4f) }
-                drawLine(c, Offset(x(tk), 0f), Offset(x(tk), h), if (tk % Quantif.TICKS_MESURE == 0) 2f else 1f)
-                tk += pasTrait
-            }
-            // Notes : largeur = durée (au moins 8 px), luminosité = vélocité
-            for (n in notesVisibles) {
-                val lig = ligneDe(projet, etat, n)
-                if (n.tick + maxOf(n.longueur, 1) < debut || n.tick > debut + vue) continue
-                val larg = maxOf(8f, n.longueur.toFloat() / vue * w)
-                val sel = choisies.any { it === n }
-                val coul = if (sel) Couleurs.Jaune else Couleurs.Rouge
-                drawRect(coul.copy(alpha = 0.35f + 0.65f * n.velocite.coerceIn(0f, 1f)), Offset(x(n.tick), h - (lig + 1) * hl + 2f), Size(larg, hl - 4f))
-                drawRect(coul, Offset(x(n.tick), h - (lig + 1) * hl + 2f), Size(3f, hl - 4f))
-            }
-            if (tete in debut..(debut + vue)) drawLine(Couleurs.Vert, Offset(x(tete.toInt()), 0f), Offset(x(tete.toInt()), h), 3f)
-        }
-    }
-
-    // Piste de vélocité de la ligne choisie : glisser verticalement sur une note
-    val notesLigne = notesVisibles.filter { ligneDe(projet, etat, it) == ligneChoisie }
-    Row(Modifier.fillMaxWidth().height(70.dp)) {
-        Box(Modifier.width(62.dp).fillMaxHeight(), contentAlignment = Alignment.Center) {
-            Text("VÉL.", color = Couleurs.Texte2, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-        }
-        Canvas(
-            Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(6.dp)).background(Color.Black)
-                .pointerInput(t, ligneChoisie, s) {
-                    awaitPointerEventScope {
-                        while (true) {
-                            val bas = awaitPointerEvent().changes.firstOrNull { it.pressed && !it.previousPressed } ?: continue
-                            projet.memoriserPourAnnuler()
-                            var c = bas
-                            while (true) {
-                                val w = size.width.toFloat()
-                                val tk = debutAct + c.position.x / w * vueAct
-                                val v = (1f - c.position.y / size.height).coerceIn(0.02f, 1f)
-                                val cible = s.notes.filter { ligneDe(projet, etat, it) == ligneChoisie && it.tick in debutAct..(debutAct + vueAct) }
-                                    .minByOrNull { abs(it.tick - tk) }
-                                if (cible != null && abs(cible.tick - tk) < vueAct * 0.06f) {
-                                    val nv = cible.copy(velocite = v)
-                                    projet.modifierSequence { val i = notes.indexOfFirst { it === cible }; if (i >= 0) notes[i] = nv }
-                                    val j = choisies.indexOfFirst { it === cible }
-                                    if (j >= 0) choisies[j] = nv
-                                }
-                                c.consume()
-                                val ev = awaitPointerEvent()
-                                c = ev.changes.firstOrNull { it.id == bas.id } ?: break
-                                if (!c.pressed) break
-                            }
+                    Bouton("Effacer", Modifier.weight(1f), couleur = Couleurs.PadVide, taille = 12) { modifier { notes.removeAll { it.pad == padChoix } } }
+                }
+                Titre("Page ${o.page + 1}")
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Bouton("Copier", Modifier.weight(1f), taille = 12) {
+                        o.pageCopiee = s.notes.filter { n -> (keygroup && n.pad == base || !keygroup && n.pad / Projet.PADS_PAR_TRACK == t) && pasDe(n.tick, ligneDe(n.pad).pas) / 16 == o.page }
+                            .map { n -> n.copy(tick = n.tick - o.page * 16 * ligneDe(n.pad).pas) }
+                    }
+                    Bouton("Coller", Modifier.weight(1f), taille = 12, active = o.pageCopiee != null) {
+                        val pc = o.pageCopiee ?: return@Bouton
+                        modifier {
+                            notes.removeAll { n -> pc.any { it.pad == n.pad } && pasDe(n.tick, ligneDe(n.pad).pas) / 16 == o.page }
+                            notes.addAll(pc.map { n -> n.copy(tick = n.tick + o.page * 16 * ligneDe(n.pad).pas, sauterTour = -1) })
                         }
                     }
-                },
-        ) {
-            val w = size.width
-            val h = size.height
-            for (n in notesLigne) {
-                if (n.tick < debut || n.tick > debut + vue) continue
-                val xx = (n.tick - debut).toFloat() / vue * w
-                val hh = n.velocite.coerceIn(0f, 1f) * h
-                drawRect(if (choisies.any { it === n }) Couleurs.Jaune else Couleurs.Cyan, Offset(xx, h - hh), Size(6f, hh))
+                }
+                Bouton(if (projet.nbAnnulations > 0) "Annuler (${projet.nbAnnulations})" else "Annuler", Modifier.fillMaxWidth(), taille = 12, active = projet.peutAnnuler) { projet.annuler(); o.versionLocale++ }
+                Aide("Toucher : poser / enlever. Appui long : réglages du pas (vélocité, durée, probabilité, ratchet, décalage, copier).")
             }
         }
     }
+}
 
-    // Actions
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (crayon) {
-            Box(Modifier.weight(1.3f)) { MenuValeur("VÉL. ${(velNouvelle * 100).roundToInt()} %", listOf(25, 50, 75, 100).map { "Nouvelles notes $it %" to it }) { v -> velNouvelle = v / 100f } }
-        } else {
-            Bouton("Effacer (${choisies.size})", Modifier.weight(1.3f), active = choisies.isNotEmpty(), couleur = Couleurs.RougeSombre) {
-                val asup = choisies.toList()
-                projet.modifierSequence(true) { notes.removeAll { n -> asup.any { it === n } } }
-                choisies.clear()
-            }
-            Bouton("Ligne", Modifier.weight(0.9f)) { choisies.clear(); choisies.addAll(s.notes.filter { ligneDe(projet, etat, it) == ligneChoisie }) }
+/** Réglage compact pour les panneaux du séquenceur. */
+@Composable
+private fun MiniReglage(titre: String, valeur: Float, plage: ClosedFloatingPointRange<Float>, texte: String, changer: (Float) -> Unit) {
+    val v by rememberUpdatedState(valeur)
+    val ch by rememberUpdatedState(changer)
+    Column {
+        Row { Text(titre.uppercase(), color = Couleurs.Texte2, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f)); Text(texte, color = Couleurs.Cyan, fontSize = 11.sp) }
+        Canvas(
+            Modifier.fillMaxWidth().height(30.dp).clip(RoundedCornerShape(6.dp)).background(Couleurs.PadVide).pointerInput(Unit) {
+                var courant = 0f
+                detectHorizontalDragGestures(onDragStart = { courant = v }) { c, dx ->
+                    c.consume()
+                    courant = (courant + dx / size.width * (plage.endInclusive - plage.start)).coerceIn(plage.start, plage.endInclusive)
+                    ch(courant)
+                }
+            },
+        ) {
+            val f = ((v - plage.start) / (plage.endInclusive - plage.start)).coerceIn(0f, 1f)
+            drawRect(Couleurs.Cyan.copy(alpha = 0.55f), Offset.Zero, Size(size.width * f, size.height))
         }
-        Bouton("Quantifier", Modifier.weight(1.1f)) { projet.modifierSequence(true) { quantifierTout() }; choisies.clear() }
-        Bouton(if (projet.nbAnnulations > 0) "Annuler (${projet.nbAnnulations})" else "Annuler", Modifier.weight(1.2f), active = projet.peutAnnuler) { projet.annuler(); choisies.clear() }
     }
-    Transport(projet, etat)
 }
 
 // ---------- Séquences (Next Sequence) et Song ----------

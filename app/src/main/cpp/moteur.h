@@ -41,6 +41,8 @@ struct NoteSeq {
     int32_t longueur;     // en ticks (utile en mode Note-on)
     int64_t sauterTour;   // tour où la note ne doit pas rejouer (elle vient d'être enregistrée)
     float accord = 0.f;   // demi-tons ajoutés au réglage du pad (16 Levels)
+    float proba = 1.f;   // chance de jouer (séquenceur pas à pas)
+    int32_t ratchet = 1;  // répétitions rapides dans la durée de la note
 };
 struct Sequence {
     std::vector<NoteSeq> notes;
@@ -49,6 +51,11 @@ struct Sequence {
     int swingUnite = 24;
     int swing = 50;
     int32_t longueurTrack[NB_TRACKS] = {};  // en ticks ; 0 : la track suit la longueur de la séquence
+    // Rangées du séquenceur pas à pas (façon OXI One) : un pad (drum) ou la track (keygroup, pad de base)
+    // boucle sur ses propres pas, dans son propre sens. 0 avant, 1 arrière, 2 aller-retour, 3 aléatoire.
+    struct Ligne { int32_t pad, pas, n, sens; std::vector<int32_t> notes; };
+    std::vector<Ligne> lignes;
+    std::vector<int16_t> ligneDe;  // pad -> indice de sa rangée, -1 si aucune
 };
 // Song : suite d'étapes (séquence, répétitions)
 struct Song {
@@ -298,6 +305,16 @@ private:
     std::atomic<float> gainTrack[NB_TRACKS], picTrack[NB_TRACKS], velTrack[NB_TRACKS];
     std::atomic<float> panTrack[NB_TRACKS], revTrack[NB_TRACKS], delTrack[NB_TRACKS];
     static constexpr int NB_INSERTS = 4;
+    struct Retard { int64_t tick; NoteSeq n; };
+    Retard retards[64];
+    int64_t origineLignes = 0;
+    std::atomic<int64_t> origineAffichee{0};
+public:
+    int64_t origine() const { return origineAffichee.load(); }
+private:
+    int nbRetards = 0;  // coups de ratchet à venir (fil audio)
+    void jouerNote(const NoteSeq& n, float fs, bool brut);
+    int pasLigne(const Sequence::Ligne& l, int64_t k) const;
     struct RelSynth { int64_t tick; int t; float note; };
     RelSynth relSynth[64];
     int nbRelSynth = 0;  // relâchements programmés des notes de synthé (fil audio)

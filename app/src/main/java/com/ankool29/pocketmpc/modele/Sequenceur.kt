@@ -3,7 +3,14 @@ package com.ankool29.pocketmpc.modele
 import kotlin.math.abs
 
 /** Un coup dans la séquence. [sauterTour] : tour de boucle où la note ne doit pas rejouer (elle vient d'être jouée en direct). */
-data class Note(val tick: Int, val pad: Int, val velocite: Float, var longueur: Int = 0, val sauterTour: Long = -1, val accord: Float = 0f)
+data class Note(
+    val tick: Int, val pad: Int, val velocite: Float, var longueur: Int = 0, val sauterTour: Long = -1, val accord: Float = 0f,
+    val proba: Float = 1f, // chance de jouer (séquenceur pas à pas)
+    val ratchet: Int = 1, // coups rapides dans la durée
+)
+
+/** Rangée du séquenceur pas à pas : [pas] en ticks, [n] pas, [sens] 0 avant, 1 arrière, 2 aller-retour, 3 aléatoire. */
+data class Ligne(val pas: Int = 24, val n: Int = 16, val sens: Int = 0)
 
 object Quantif {
     const val PPQN = 96
@@ -57,6 +64,8 @@ class Sequenceur {
     val longueursTracks = IntArray(8)
     /** Automation de la page Mod : clé = page * 16 + encodeur, points (tick, position 0..1) triés. */
     val automation = HashMap<Int, MutableList<Pair<Int, Float>>>()
+    /** Rangées du séquenceur pas à pas (façon OXI), par pad : pad du kit ou pad de base d'un keygroup. */
+    val lignes = HashMap<Int, Ligne>()
 
     fun longueurTrack(t: Int) = if (longueursTracks[t] > 0) longueursTracks[t] * Quantif.TICKS_MESURE else longueur
 
@@ -139,5 +148,5 @@ class Sequenceur {
         notes.addAll(copies)
     }
 
-    fun effacerTout() { notes.clear(); automation.clear() }
+    fun effacerTout() { notes.clear(); automation.clear(); lignes.clear() }
 }
