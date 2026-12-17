@@ -47,6 +47,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.graphics.luminance
 import android.view.HapticFeedbackConstants
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -790,7 +791,7 @@ private fun Transport(projet: Projet, etat: EtatUi) {
 // ---------- Page Pads ----------
 
 @Composable
-private fun EnTete(projet: Projet, etat: EtatUi, titre: String, retour: Page = Page.PRINCIPALE) {
+private fun EnTete(projet: Projet, etat: EtatUi, titre: String, retour: Page = Page.PRINCIPALE, transport: Boolean = true) {
     val track = projet.tracks[projet.trackActive]
     // Barre d'en-tête cramoisie, comme les pages d'édition de la MPC
     Row(
@@ -804,15 +805,25 @@ private fun EnTete(projet: Projet, etat: EtatUi, titre: String, retour: Page = P
             Text("TRACK ${projet.trackActive + 1}", color = Color.White.copy(alpha = 0.7f), fontSize = 11.sp, fontWeight = FontWeight.Bold)
             Text(track.nom, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1)
         }
-        Text(titre.uppercase(), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-        IconeTrack(track.type, Modifier.size(34.dp))
+        Text(titre.uppercase(), color = Color.White, fontSize = if (transport) 15.sp else 18.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        if (transport) Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) { // transport compact : rond, triangle, carré
+            for ((sym, actif, coul, action) in listOf(
+                Quad("●", etat.enregistrement, Couleurs.Rouge) { actionRec(projet, etat) },
+                Quad("▶", etat.lecture, Couleurs.Vert) { actionPlay(etat) },
+                Quad("■", false, Color.White) { actionStop(etat) },
+            )) {
+                Box(Modifier.size(36.dp).clip(CircleShape).background(if (actif) coul else Color.Black.copy(alpha = 0.3f)).clickable { action() }, contentAlignment = Alignment.Center) {
+                    Text(sym, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        } else IconeTrack(track.type, Modifier.size(34.dp))
     }
 }
 
 @Composable
 private fun ColumnScope.PagePads(projet: Projet, etat: EtatUi) {
     val keygroup = projet.tracks[projet.trackActive].type == 1
-    EnTete(projet, etat, "Pads")
+    EnTete(projet, etat, "Pads", transport = false)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Choix("FULL LEVEL", etat.fullLevel, Modifier.weight(1f), taille = 13) { etat.fullLevel = !etat.fullLevel }
         if (!keygroup) {
@@ -1011,7 +1022,8 @@ private fun GrillePads(projet: Projet, etat: EtatUi, modifier: Modifier, jouable
 
 @Composable
 private fun ColumnScope.PageSecondaire(projet: Projet, etat: EtatUi, bib: Bibliotheque) {
-    EnTete(projet, etat, etat.page.titre, if (etat.page == Page.CHOP || etat.page == Page.BROWSER || etat.page == Page.SAMPLER) Page.PAD_EDIT else Page.PRINCIPALE)
+    EnTete(projet, etat, etat.page.titre, if (etat.page == Page.CHOP || etat.page == Page.BROWSER || etat.page == Page.SAMPLER) Page.PAD_EDIT else Page.PRINCIPALE,
+        transport = etat.page !in setOf(Page.MUTE, Page.SEQUENCES, Page.MIXER, Page.MOD))
     // Les pages qui travaillent sur un pad montrent le pad choisi en haut, avec un menu de tous les pads.
     if (etat.page == Page.PAD_EDIT || etat.page == Page.CHOP || etat.page == Page.BROWSER || etat.page == Page.SAMPLER) SelecteurPad(projet, etat)
     Box(Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(12.dp)).background(Couleurs.Panneau)) {
@@ -1879,6 +1891,190 @@ private fun PageProjets(projet: Projet) {
     }
 }
 
+// ---------- Façades des instruments (inspirées des modules, dessins originaux) ----------
+
+private data class Quad(val a: String, val b: Boolean, val c: Color, val d: () -> Unit)
+
+/** Bouton rotatif : glisser vers le haut ou la droite pour monter, double-toucher pour la valeur par défaut. */
+@Composable
+private fun Potard(
+    nom: String, valeur: Float, plage: ClosedFloatingPointRange<Float>, defaut: Float, taille: androidx.compose.ui.unit.Dp,
+    capuchon: Color, texte: Color, entier: Boolean = false, changer: (Float) -> Unit,
+) {
+    val v by rememberUpdatedState(valeur)
+    val ch by rememberUpdatedState(changer)
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Canvas(
+            Modifier.size(taille)
+                .pointerInput("tap") { detectTapGestures(onDoubleTap = { ch(defaut) }) }
+                .pointerInput("drag") {
+                    var courant = 0f
+                    detectDragGestures(onDragStart = { courant = v }) { c, d ->
+                        c.consume()
+                        courant = (courant + (d.x - d.y) / 220.dp.toPx() * (plage.endInclusive - plage.start)).coerceIn(plage.start, plage.endInclusive)
+                        ch(if (entier) Math.round(courant).toFloat() else courant)
+                    }
+                },
+        ) {
+            val r = size.minDimension / 2f
+            val f = ((v - plage.start) / (plage.endInclusive - plage.start)).coerceIn(0f, 1f)
+            for (k in 0..10) { // graduations
+                val a = Math.toRadians(135.0 + 27.0 * k)
+                drawLine(texte.copy(alpha = 0.5f), center + Offset((r * 0.86f * kotlin.math.cos(a)).toFloat(), (r * 0.86f * kotlin.math.sin(a)).toFloat()), center + Offset((r * kotlin.math.cos(a)).toFloat(), (r * kotlin.math.sin(a)).toFloat()), 1.5f)
+            }
+            drawCircle(Color.Black.copy(alpha = 0.25f), r * 0.80f, center + Offset(0f, 3f))
+            drawCircle(Color(0xFF1E1E20), r * 0.80f)
+            drawCircle(capuchon, r * 0.62f)
+            val a = Math.toRadians(135.0 + 270.0 * f)
+            drawLine(if (capuchon.luminance() > 0.5f) Color.Black else Color.White, center + Offset((r * 0.15f * kotlin.math.cos(a)).toFloat(), (r * 0.15f * kotlin.math.sin(a)).toFloat()), center + Offset((r * 0.74f * kotlin.math.cos(a)).toFloat(), (r * 0.74f * kotlin.math.sin(a)).toFloat()), 4f, StrokeCap.Round)
+        }
+        Text(nom, color = texte, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1, lineHeight = 11.sp)
+    }
+}
+
+/** Panneau de façade : fond, titre gravé. */
+@Composable
+private fun Facade(titre: String, fond: Color, encre: Color, contenu: @Composable ColumnScope.() -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(fond).border(1.dp, Color.Black.copy(alpha = 0.4f), RoundedCornerShape(10.dp)).padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(7.dp).clip(CircleShape).background(encre.copy(alpha = 0.6f)))
+            Text(titre, color = encre, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp, modifier = Modifier.weight(1f).padding(horizontal = 8.dp), textAlign = TextAlign.Center)
+            Box(Modifier.size(7.dp).clip(CircleShape).background(encre.copy(alpha = 0.6f)))
+        }
+        contenu()
+    }
+}
+
+@Composable
+private fun Led(allumee: Boolean, couleur: Color, taille: androidx.compose.ui.unit.Dp = 12.dp, onClick: (() -> Unit)? = null) {
+    Box(
+        Modifier.size(taille).clip(CircleShape).background(if (allumee) couleur else Color(0xFF3A3A3A)).border(1.dp, Color.Black.copy(alpha = 0.5f), CircleShape)
+            .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier),
+    )
+}
+
+/** Bouton poussoir de façade. */
+@Composable
+private fun Poussoir(texte: String, encre: Color, onClick: () -> Unit) {
+    Box(Modifier.size(34.dp).clip(CircleShape).background(Color(0xFF2B2B2D)).border(2.dp, Color(0xFF8A8A8A), CircleShape).clickable { onClick() }, contentAlignment = Alignment.Center) {
+        Text(texte, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+private val COULEURS_BANQUES = listOf(Color(0xFFFFB020), Color(0xFF39D353), Color(0xFFFF4040))
+
+/** Façade du macro-oscillateur (moteur Plaits). */
+@Composable
+private fun FacadePlaits(s: List<Float>, regler: (Int, Float) -> Unit) {
+    val encre = Color(0xFF26272A)
+    val m = s[Synthe.MOTEUR].roundToInt().coerceIn(0, 23)
+    val banque = m / 8
+    Facade("MACRO OSCILLATEUR", Color(0xFFE4E4E0), encre) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Poussoir("◀", encre) { regler(Synthe.MOTEUR, ((m + 23) % 24).toFloat()) }
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) { for (i in 0 until 8) Led(i == m % 8, COULEURS_BANQUES[banque], 14.dp) { regler(Synthe.MOTEUR, (banque * 8 + i).toFloat()) } }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    for (b in 0 until 3) Box(Modifier.size(width = 26.dp, height = 8.dp).clip(RoundedCornerShape(4.dp)).background(if (b == banque) COULEURS_BANQUES[b] else COULEURS_BANQUES[b].copy(alpha = 0.25f)).clickable { regler(Synthe.MOTEUR, (b * 8 + m % 8).toFloat()) })
+                }
+                Text(Synthe.MOTEURS[m].first, color = encre, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            }
+            Poussoir("▶", encre) { regler(Synthe.MOTEUR, ((m + 1) % 24).toFloat()) }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+            Potard("FRÉQUENCE", s[Synthe.TRANSPO], -24f..24f, 0f, 84.dp, Color(0xFFF2F2F2), encre, entier = true) { regler(Synthe.TRANSPO, it) }
+            Potard("HARMONIQUES", s[Synthe.HARMO], 0f..1f, 0.5f, 84.dp, Color(0xFFF2F2F2), encre) { regler(Synthe.HARMO, it) }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+            Potard("TIMBRE", s[Synthe.TIMBRE], 0f..1f, 0.5f, 62.dp, Color(0xFFE85A4F), encre) { regler(Synthe.TIMBRE, it) }
+            Potard("MORPH", s[Synthe.MORPH], 0f..1f, 0.5f, 62.dp, Color(0xFFE85A4F), encre) { regler(Synthe.MORPH, it) }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+            Potard("DÉCLIN", s[Synthe.DECLIN], 0f..1f, 0.5f, 42.dp, Color(0xFF8A8A8A), encre) { regler(Synthe.DECLIN, it) }
+            Potard("COULEUR", s[Synthe.COULEUR], 0f..1f, 0.5f, 42.dp, Color(0xFF8A8A8A), encre) { regler(Synthe.COULEUR, it) }
+            Potard("OUT/AUX", s[Synthe.AUX], 0f..1f, 0f, 42.dp, Color(0xFF8A8A8A), encre) { regler(Synthe.AUX, it) }
+            Potard("VOLUME", s[Synthe.VOLUME], 0f..1f, 0.8f, 42.dp, Color(0xFF8A8A8A), encre) { regler(Synthe.VOLUME, it) }
+        }
+        Text(Synthe.MOTEURS[m].second, color = encre.copy(alpha = 0.7f), fontSize = 11.sp, textAlign = TextAlign.Center)
+    }
+}
+
+private val COULEURS_MODELES = listOf(Color(0xFF39D353), Color(0xFFFFB020), Color(0xFFFF4040), Color(0xFF4FB3FF), Color(0xFFC77DFF), Color(0xFFF2F2F2))
+
+/** Façade du résonateur (moteur Rings). */
+@Composable
+private fun FacadeRings(s: List<Float>, regler: (Int, Float) -> Unit) {
+    val encre = Color(0xFF26272A)
+    val mr = s[Synthe.MODELE_RINGS].roundToInt().coerceIn(0, 5)
+    val poly = s[Synthe.POLY_RINGS].roundToInt().coerceIn(0, 2)
+    Facade("RÉSONATEUR", Color(0xFFDADAD5), encre) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceEvenly) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) { for (i in 0 until 3) Led(i <= poly, Color(0xFF39D353), 10.dp) }
+                Poussoir("${listOf(1, 2, 4)[poly]}", encre) { regler(Synthe.POLY_RINGS, ((poly + 1) % 3).toFloat()) }
+                Text("POLYPHONIE", color = encre, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Led(true, COULEURS_MODELES[mr], 12.dp)
+                Poussoir("M", encre) { regler(Synthe.MODELE_RINGS, ((mr + 1) % 6).toFloat()) }
+                Text(Synthe.MODELES_RINGS[mr].first.uppercase(), color = encre, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+            Potard("FRÉQUENCE", s[Synthe.TRANSPO], -24f..24f, 0f, 80.dp, Color(0xFFF2F2F2), encre, entier = true) { regler(Synthe.TRANSPO, it) }
+            Potard("STRUCTURE", s[Synthe.HARMO], 0f..1f, 0.3f, 80.dp, Color(0xFFF2F2F2), encre) { regler(Synthe.HARMO, it) }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+            Potard("BRILLANCE", s[Synthe.TIMBRE], 0f..1f, 0.6f, 58.dp, Color(0xFF4FB3FF), encre) { regler(Synthe.TIMBRE, it) }
+            Potard("AMORTISS.", s[Synthe.MORPH], 0f..1f, 0.55f, 58.dp, Color(0xFF4FB3FF), encre) { regler(Synthe.MORPH, it) }
+            Potard("POSITION", s[Synthe.DECLIN], 0f..1f, 0.3f, 58.dp, Color(0xFF4FB3FF), encre) { regler(Synthe.DECLIN, it) }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+            Potard("LARGEUR", s[Synthe.AUX], 0f..1f, 0.6f, 42.dp, Color(0xFF8A8A8A), encre) { regler(Synthe.AUX, it) }
+            Potard("VÉL→BRILL.", s[Synthe.VEL_TIMBRE], 0f..1f, 0.3f, 42.dp, Color(0xFF8A8A8A), encre) { regler(Synthe.VEL_TIMBRE, it) }
+            Potard("VOLUME", s[Synthe.VOLUME], 0f..1f, 0.8f, 42.dp, Color(0xFF8A8A8A), encre) { regler(Synthe.VOLUME, it) }
+        }
+        Text(Synthe.MODELES_RINGS[mr].second, color = encre.copy(alpha = 0.7f), fontSize = 11.sp, textAlign = TextAlign.Center)
+    }
+}
+
+/** Façade de l'Acid 303 : panneau argenté, boutons noirs en ligne. */
+@Composable
+private fun FacadeAcid(s: List<Float>, regler: (Int, Float) -> Unit) {
+    val encre = Color(0xFF1B1B1D)
+    Facade("ACID 303", Color(0xFFC8C9CC), encre) {
+        Box(Modifier.fillMaxWidth().height(4.dp).background(Color(0xFF2A2A2C)))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Potard("TUNING", s[Synthe.TRANSPO], -24f..24f, 0f, 50.dp, Color(0xFF151517), encre, entier = true) { regler(Synthe.TRANSPO, it) }
+            Potard("CUT OFF", s[Synthe.HARMO], 0f..1f, 0.35f, 50.dp, Color(0xFF151517), encre) { regler(Synthe.HARMO, it) }
+            Potard("RESO", s[Synthe.TIMBRE], 0f..1f, 0.7f, 50.dp, Color(0xFF151517), encre) { regler(Synthe.TIMBRE, it) }
+            Potard("ENV MOD", s[Synthe.MORPH], 0f..1f, 0.6f, 50.dp, Color(0xFF151517), encre) { regler(Synthe.MORPH, it) }
+            Potard("DECAY", s[Synthe.DECLIN], 0f..1f, 0.25f, 50.dp, Color(0xFF151517), encre) { regler(Synthe.DECLIN, it) }
+            Potard("ACCENT", s[Synthe.COULEUR], 0f..1f, 0.6f, 50.dp, Color(0xFF151517), encre) { regler(Synthe.COULEUR, it) }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+            // Inverseur de forme d'onde
+            val carre = s[Synthe.AUX] >= 0.5f
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("⩘", color = encre, fontSize = 14.sp)
+                    Box(Modifier.size(width = 44.dp, height = 22.dp).clip(RoundedCornerShape(11.dp)).background(Color(0xFF2A2A2C)).clickable { regler(Synthe.AUX, if (carre) 0f else 1f) }, contentAlignment = if (carre) Alignment.CenterEnd else Alignment.CenterStart) {
+                        Box(Modifier.padding(3.dp).size(16.dp).clip(CircleShape).background(Color(0xFFE6E6E6)))
+                    }
+                    Text("⊓", color = encre, fontSize = 14.sp)
+                }
+                Text("WAVEFORM", color = encre, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            }
+            Potard("SLIDE", s[Synthe.GLISSE], 0f..1f, 0.3f, 44.dp, Color(0xFF151517), encre) { regler(Synthe.GLISSE, it) }
+            Potard("VOLUME", s[Synthe.VOLUME], 0f..1f, 0.8f, 44.dp, Color(0xFF151517), encre) { regler(Synthe.VOLUME, it) }
+        }
+        Box(Modifier.fillMaxWidth().height(4.dp).background(Color(0xFF2A2A2C)))
+    }
+}
+
 // ---------- Synthé Plaits (tracks keygroup) ----------
 
 @Composable
@@ -1912,75 +2108,18 @@ private fun PageSynth(projet: Projet, etat: EtatUi) {
         return
     }
     if (src == Synthe.SRC_303) {
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0xFFB8B8B0)).padding(12.dp)) {
-            Text("TB-303", color = Color(0xFF1A1A1D), fontSize = 22.sp, fontWeight = FontWeight.Bold)
-            Text("Basse acide (Open303) · monophonique", color = Color(0xFF3A3A40), fontSize = 13.sp)
-        }
-        Reglage("Cutoff", s[Synthe.HARMO], 0f..1f, pourcent(s[Synthe.HARMO]), 0.35f) { regler(Synthe.HARMO, it) }
-        Reglage("Résonance", s[Synthe.TIMBRE], 0f..1f, pourcent(s[Synthe.TIMBRE]), 0.7f) { regler(Synthe.TIMBRE, it) }
-        Reglage("Env mod", s[Synthe.MORPH], 0f..1f, pourcent(s[Synthe.MORPH]), 0.6f) { regler(Synthe.MORPH, it) }
-        Reglage("Decay", s[Synthe.DECLIN], 0f..1f, "${(200 + 1800 * s[Synthe.DECLIN]).roundToInt()} ms", 0.25f) { regler(Synthe.DECLIN, it) }
-        Reglage("Accent", s[Synthe.COULEUR], 0f..1f, pourcent(s[Synthe.COULEUR]), 0.6f) { regler(Synthe.COULEUR, it) }
-        Reglage("Slide", s[Synthe.GLISSE], 0f..1f, "${(10 + 290 * s[Synthe.GLISSE]).roundToInt()} ms", 0.3f) { regler(Synthe.GLISSE, it) }
-        Reglage("Forme d'onde", s[Synthe.AUX], 0f..1f, if (s[Synthe.AUX] < 0.02f) "Dent de scie" else if (s[Synthe.AUX] > 0.98f) "Carré" else pourcent(s[Synthe.AUX]), 0f) { regler(Synthe.AUX, it) }
-        Reglage("Volume", s[Synthe.VOLUME], 0f..1f, pourcent(s[Synthe.VOLUME]), 0.8f) { regler(Synthe.VOLUME, it) }
-        Reglage("Transposition", s[Synthe.TRANSPO], -24f..24f, "%+d dt".format(s[Synthe.TRANSPO].roundToInt()), 0f, entier = true) { regler(Synthe.TRANSPO, it) }
-        Aide("Accent : frappe forte (vélocité 100 sur 127 ou plus, ou FULL LEVEL). Slide : joue une note en tenant la précédente ; en séquence, quand deux notes se chevauchent. Pour un motif acide, enregistre des notes un peu longues avec l'arpège ou la Grille.")
+        FacadeAcid(s) { k, v -> regler(k, v) }
+        Aide("Glisse un bouton vers le haut ou la droite pour le tourner, double-touche pour revenir au réglage de départ. Accent : frappe forte (vélocité 100 sur 127 ou plus). Slide : une note jouée en tenant la précédente, ou deux notes qui se chevauchent en séquence.")
         Bouton("Jouer aux pads", Modifier.fillMaxWidth().height(54.dp), couleur = Couleurs.RougeSombre) { etat.page = Page.PADS }
         return
     }
     if (src == Synthe.SRC_RINGS) {
-        val mr = s[Synthe.MODELE_RINGS].roundToInt().coerceIn(0, 5)
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color.Black).padding(12.dp)) {
-            Text("RINGS · ${Synthe.MODELES_RINGS[mr].first}", color = Couleurs.Cyan, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-            Text(Synthe.MODELES_RINGS[mr].second, color = Couleurs.Texte2, fontSize = 13.sp)
-        }
-        for (ligne in (0 until 6).chunked(2)) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            for (i in ligne) Choix(Synthe.MODELES_RINGS[i].first, mr == i, Modifier.weight(1f), taille = 12) { regler(Synthe.MODELE_RINGS, i.toFloat()) }
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("POLYPHONIE", color = Couleurs.Texte2, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            listOf("1", "2", "4").forEachIndexed { i, n -> Choix(n, s[Synthe.POLY_RINGS].roundToInt() == i, Modifier.weight(1f), taille = 13) { regler(Synthe.POLY_RINGS, i.toFloat()) } }
-        }
-        Reglage("Structure", s[Synthe.HARMO], 0f..1f, pourcent(s[Synthe.HARMO]), 0.3f) { regler(Synthe.HARMO, it) }
-        Reglage("Brillance", s[Synthe.TIMBRE], 0f..1f, pourcent(s[Synthe.TIMBRE]), 0.6f) { regler(Synthe.TIMBRE, it) }
-        Reglage("Amortissement", s[Synthe.MORPH], 0f..1f, pourcent(s[Synthe.MORPH]), 0.55f) { regler(Synthe.MORPH, it) }
-        Reglage("Position", s[Synthe.DECLIN], 0f..1f, pourcent(s[Synthe.DECLIN]), 0.3f) { regler(Synthe.DECLIN, it) }
-        Reglage("Largeur stéréo", s[Synthe.AUX], 0f..1f, pourcent(s[Synthe.AUX]), 0.6f) { regler(Synthe.AUX, it) }
-        Reglage("Vélocité → brillance", s[Synthe.VEL_TIMBRE], 0f..1f, pourcent(s[Synthe.VEL_TIMBRE]), 0.3f) { regler(Synthe.VEL_TIMBRE, it) }
-        Reglage("Volume", s[Synthe.VOLUME], 0f..1f, pourcent(s[Synthe.VOLUME]), 0.8f) { regler(Synthe.VOLUME, it) }
-        Reglage("Transposition", s[Synthe.TRANSPO], -24f..24f, "%+d dt".format(s[Synthe.TRANSPO].roundToInt()), 0f, entier = true) { regler(Synthe.TRANSPO, it) }
-        Aide("Chaque note pince le résonateur, qui sonne jusqu'à s'éteindre (l'amortissement règle la durée). Structure : rapport des harmoniques ou accord ; position : endroit où la corde est excitée. En polyphonie, les voix se répartissent à gauche et à droite.")
+        FacadeRings(s) { k, v -> regler(k, v) }
+        Aide("Chaque note pince le résonateur. POLYPHONIE et M (modèle) se changent en touchant les poussoirs. Double-touche un bouton pour revenir au réglage de départ.")
         Bouton("Jouer aux pads", Modifier.fillMaxWidth().height(54.dp), couleur = Couleurs.RougeSombre) { etat.page = Page.PADS }
         return
     }
-    val m = s[Synthe.MOTEUR].roundToInt().coerceIn(0, 23)
-    // Moteur : nom en grand, grille des 24 au toucher (3 banques de 8 comme sur Plaits)
-    Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color.Black).clickable { grille = !grille }.padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("MOTEUR ${m + 1}", color = Couleurs.Texte2, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-            Text(if (grille) "▲" else "▼ changer", color = Couleurs.Texte2, fontSize = 12.sp)
-        }
-        Text(Synthe.MOTEURS[m].first, color = Couleurs.Cyan, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-        Text(Synthe.MOTEURS[m].second, color = Couleurs.Texte2, fontSize = 13.sp)
-    }
-    if (grille) {
-        val banques = listOf("Nouveaux (Plaits 1.2)" to Couleurs.Vert, "Hauteurs" to Couleurs.Rouge, "Bruits et percussions" to Couleurs.Jaune)
-        banques.forEachIndexed { b, (nom, coul) ->
-            Titre(nom)
-            for (ligne in (b * 8 until b * 8 + 8).chunked(2)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    for (i in ligne) Choix(Synthe.MOTEURS[i].first, m == i, Modifier.weight(1f), couleur = coul.copy(alpha = 0.85f), taille = 12) { regler(Synthe.MOTEUR, i.toFloat()); grille = false }
-                }
-            }
-        }
-    }
-    Reglage("Harmoniques", s[Synthe.HARMO], 0f..1f, pourcent(s[Synthe.HARMO]), 0.5f) { regler(Synthe.HARMO, it) }
-    Reglage("Timbre", s[Synthe.TIMBRE], 0f..1f, pourcent(s[Synthe.TIMBRE]), 0.5f) { regler(Synthe.TIMBRE, it) }
-    Reglage("Morph", s[Synthe.MORPH], 0f..1f, pourcent(s[Synthe.MORPH]), 0.5f) { regler(Synthe.MORPH, it) }
+    FacadePlaits(s) { k, v -> regler(k, v) }
     Titre("Enveloppe")
     val adsr = s[Synthe.MODE_ENV] >= 0.5f
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

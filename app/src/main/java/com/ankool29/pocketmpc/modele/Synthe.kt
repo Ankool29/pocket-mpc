@@ -31,7 +31,7 @@ object Synthe {
     const val SRC_PLAITS = 1
     const val SRC_303 = 2
     const val SRC_RINGS = 3
-    val SOURCES = listOf("Sample", "Plaits", "TB-303", "Rings")
+    val SOURCES = listOf("Sample", "Plaits", "Acid 303", "Rings")
 
     /** Réglages de départ quand on choisit un moteur (les boutons sont partagés entre moteurs). */
     fun preReglages(source: Int): Map<Int, Float> = when (source) {
