@@ -148,6 +148,7 @@ class EtatUi {
     var ongletFx by mutableIntStateOf(0)
     var pageMod by mutableIntStateOf(0)
     var menuOuvert by mutableStateOf(false)
+    val voiesLatch = mutableListOf<Int>() // voies d'arpège gardées par LATCH
     var etapeSong by mutableIntStateOf(0)
     var muteSolo by mutableStateOf(false) // la grille Mute met en solo au lieu de couper
     var muteSync by mutableStateOf(false) // changements à la mesure suivante
@@ -190,7 +191,8 @@ fun Application(projet: Projet) {
             val frappes = Moteur.lireEnregistrements()
             if (frappes.isNotEmpty()) {
                 val decalage = (etat.latence.coerceAtLeast(0f) * projet.sequence.bpm * Quantif.PPQN / 60000f).roundToInt()
-                projet.integrerEnregistrements(frappes, decalage, etat.repeatGrille)
+                val tk = projet.tracks[projet.trackActive]
+                projet.integrerEnregistrements(frappes, decalage, if (tk.type == 1 && tk.arp) (tk.arpGrille * tk.arpDuree * 2).roundToInt() else etat.repeatGrille)
             }
             delay(25)
         }
@@ -845,6 +847,39 @@ private fun ColumnScope.PagePads(projet: Projet, etat: EtatUi) {
             }
         }
     }
+    if (keygroup) {
+        val trk = projet.tracks[projet.trackActive]
+        Ligne {
+            Choix("NOTES", !trk.accords, taille = 13) { trk.accords = false }
+            Choix("ACCORDS", trk.accords, taille = 13) { trk.accords = true }
+            if (trk.accords) {
+                val types = Gammes.typesAccord(trk.gamme)
+                MenuValeur(types[trk.typeAccord.coerceIn(0, types.lastIndex)], types.mapIndexed { i, n -> n to i }) { trk.typeAccord = it }
+                MenuValeur("Renv. ${trk.renversement}", listOf("Position fondamentale" to 0, "1er renversement" to 1, "2e renversement" to 2)) { trk.renversement = it }
+            }
+        }
+        LaunchedEffect(trk.arp, trk.arpMode, trk.arpGrille, trk.arpOctaves, trk.arpDuree, projet.trackActive) {
+            Moteur.definirArp(trk.arp, trk.arpMode, trk.arpGrille, trk.arpOctaves, trk.arpDuree)
+        }
+        Ligne {
+            Choix("ARP", trk.arp, taille = 13) {
+                trk.arp = !trk.arp
+                for (v in 0 until 10) Moteur.repeatFin(v)
+                etat.voiesLatch.clear()
+            }
+            if (trk.arp) {
+                MenuValeur(listOf("Montant", "Descendant", "Aller-retour", "Aléatoire", "Ordre joué")[trk.arpMode], listOf("Montant", "Descendant", "Aller-retour", "Aléatoire", "Ordre joué").mapIndexed { i, n -> n to i }) { trk.arpMode = it }
+                val vitesses = listOf(96 to "1/4", 48 to "1/8", 32 to "1/8T", 24 to "1/16", 16 to "1/16T", 12 to "1/32")
+                MenuValeur(vitesses.firstOrNull { it.first == trk.arpGrille }?.second ?: "1/16", vitesses.map { it.second to it.first }) { trk.arpGrille = it }
+                MenuValeur("${trk.arpOctaves} oct.", (1..4).map { "$it octave" + (if (it > 1) "s" else "") to it }) { trk.arpOctaves = it }
+                MenuValeur("Durée ${(trk.arpDuree * 100).roundToInt()} %", listOf(10, 25, 50, 75, 100).map { "Durée $it %" to it }) { trk.arpDuree = it / 100f }
+                Choix("LATCH", trk.arpLatch, taille = 13) {
+                    trk.arpLatch = !trk.arpLatch
+                    if (!trk.arpLatch) { etat.voiesLatch.forEach { Moteur.repeatFin(it) }; etat.voiesLatch.clear() }
+                }
+            }
+        }
+    }
     if (!keygroup) Banques(etat)
     GrillePads(projet, etat, Modifier.fillMaxWidth().weight(1f))
     Transport(projet, etat)
@@ -863,9 +898,9 @@ private fun Banques(etat: EtatUi) {
 private fun GrillePads(projet: Projet, etat: EtatUi, modifier: Modifier, jouable: Boolean = true) {
     val vue = LocalView.current
     val doigts = remember { HashMap<Long, Int>() } // doigt -> pad joué
-    val accordsDoigts = remember { HashMap<Long, Float>() } // doigt -> note (keygroup)
+    val accordsDoigts = remember { HashMap<Long, FloatArray>() } // doigt -> notes jouées (keygroup : une note ou un accord)
     val locaux = remember { HashMap<Long, Int>() } // doigt -> case allumée
-    val voies = remember { HashMap<Long, Int>() } // doigt -> voie de Note Repeat
+    val voies = remember { HashMap<Long, IntArray>() } // doigt -> voies de Note Repeat ou d'arpège
     val base = projet.trackActive * Projet.PADS_PAR_TRACK
     val keygroup = projet.tracks[projet.trackActive].type == 1
     Column(
@@ -892,25 +927,33 @@ private fun GrillePads(projet: Projet, etat: EtatUi, modifier: Modifier, jouable
                                 etat.niveaux == 2 -> Triple(etat.source16, vel, (local + 12 * etat.octave).toFloat())
                                 else -> Triple(pad, vel, 0f)
                             }
-                            Moteur.jouerAccord(cible, v, accord) // le son part avant tout le reste
+                            val trk = projet.tracks[projet.trackActive]
+                            val notes = if (kg && trk.accords) Gammes.accords(local, etat.octave, trk.gamme, trk.tonique, trk.typeAccord, trk.renversement) else floatArrayOf(accord)
+                            val arp = kg && trk.arp && jouable
+                            if (!arp) for (n in notes) Moteur.jouerAccord(cible, v, n) // le son part avant tout le reste
                             val id = c.id.value
                             doigts[id] = cible
-                            accordsDoigts[id] = if (kg) accord else Float.NaN
+                            accordsDoigts[id] = if (kg && !arp) notes else floatArrayOf()
                             locaux[id] = local
-                            if (etat.noteRepeat && jouable) {
-                                (0 until 10).firstOrNull { it !in voies.values }?.let { voie ->
-                                    voies[id] = voie
-                                    Moteur.repeatDebut(voie, cible, v, accord)
-                                }
+                            if (arp && trk.arpLatch && doigts.size == 1) { // nouvelle prise en LATCH : on lâche l'ancienne
+                                etat.voiesLatch.forEach { Moteur.repeatFin(it) }
+                                etat.voiesLatch.clear()
+                            }
+                            if ((etat.noteRepeat || arp) && jouable) {
+                                val prises = voies.values.flatMap { it.toList() } + etat.voiesLatch
+                                val libres = (0 until 10).filter { it !in prises }
+                                val mes = notes.zip(libres).map { (n, voie) -> Moteur.repeatDebut(voie, cible, v, n); voie }
+                                voies[id] = mes.toIntArray()
                             }
                             etat.allumes[local] = true
                             if (!kg && etat.niveaux == 0) etat.padLocal = pad - b
                             vue.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                         } else if (!c.pressed && c.previousPressed) {
                             val id = c.id.value
-                            val acc = accordsDoigts.remove(id) ?: Float.NaN
-                            doigts.remove(id)?.let { if (acc.isNaN()) Moteur.relacher(it) else Moteur.relacherAccord(it, acc) }
-                            voies.remove(id)?.let { Moteur.repeatFin(it) }
+                            val accs = accordsDoigts.remove(id)
+                            doigts.remove(id)?.let { p -> if (accs == null || (accs.isEmpty() && !keygroup)) Moteur.relacher(p) else accs.forEach { Moteur.relacherAccord(p, it) } }
+                            val trk = projet.tracks[projet.trackActive]
+                            voies.remove(id)?.let { vs -> if (keygroup && trk.arp && trk.arpLatch) etat.voiesLatch.addAll(vs.toList()) else vs.forEach { Moteur.repeatFin(it) } }
                             locaux.remove(id)?.let { etat.allumes[it] = false }
                         }
                         c.consume() // un doigt qui glisse sur les pads ne fait rien défiler
@@ -928,7 +971,10 @@ private fun GrillePads(projet: Projet, etat: EtatUi, modifier: Modifier, jouable
                     val allume = etat.allumes[local]
                     val choisi = !keygroup && etat.niveaux == 0 && projet.padChoisi(etat) == pad
                     val etiquette = when {
-                        keygroup -> projet.tracks[projet.trackActive].let { trk -> Gammes.nomNote(Gammes.accord(local, etat.octave, trk.gamme, trk.tonique)) }
+                        keygroup -> projet.tracks[projet.trackActive].let { trk ->
+                            if (trk.accords) Gammes.nomAccord(Gammes.accords(local, etat.octave, trk.gamme, trk.tonique, trk.typeAccord, trk.renversement))
+                            else Gammes.nomNote(Gammes.accord(local, etat.octave, trk.gamme, trk.tonique))
+                        }
                         etat.niveaux == 2 -> "%+d".format(local + 12 * etat.octave)
                         etat.niveaux == 1 -> "Vél. ${(local + 1) * 100 / 16} %"
                         else -> info.nom

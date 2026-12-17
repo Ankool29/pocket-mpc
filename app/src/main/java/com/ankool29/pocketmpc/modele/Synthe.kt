@@ -69,6 +69,43 @@ object Gammes {
         return (tonique + iv[local % iv.size] + 12 * (octave + local / iv.size)).toFloat()
     }
 
+    // Accords sur un pad : en gamme, empilement de degrés ; en chromatique, intervalles en demi-tons.
+    val TYPES_GAMME = listOf("Triade", "Septième", "Neuvième", "Sus2", "Sus4", "Quinte")
+    private val DEGRES = listOf(listOf(0, 2, 4), listOf(0, 2, 4, 6), listOf(0, 2, 4, 6, 8), listOf(0, 1, 4), listOf(0, 3, 4), listOf(0, 4))
+    val TYPES_CHROMA = listOf("Majeur", "Mineur", "7", "Maj7", "m7", "Sus4", "Dim", "Quinte")
+    private val INTERV = listOf(listOf(0, 4, 7), listOf(0, 3, 7), listOf(0, 4, 7, 10), listOf(0, 4, 7, 11), listOf(0, 3, 7, 10), listOf(0, 5, 7), listOf(0, 3, 6), listOf(0, 7))
+
+    fun typesAccord(gamme: Int) = if (gamme == 0) TYPES_CHROMA else TYPES_GAMME
+
+    /** Notes (décalages par rapport au Do 4) de l'accord joué par le pad [local]. */
+    fun accords(local: Int, octave: Int, gamme: Int, tonique: Int, type: Int, renversement: Int): FloatArray {
+        val notes = if (gamme == 0) {
+            val r = accord(local, octave, 0, tonique)
+            INTERV.getOrElse(type) { INTERV[0] }.map { r + it }
+        } else DEGRES.getOrElse(type) { DEGRES[0] }.map { accord(local + it, octave, gamme, tonique) }
+        val l = notes.toMutableList()
+        repeat(renversement.coerceIn(0, l.size - 1)) { l.add(l.removeAt(0) + 12f) } // renversement : la basse monte d'une octave
+        return l.toFloatArray()
+    }
+
+    /** Nom court de l'accord (fondamentale + qualité de la triade). */
+    fun nomAccord(notes: FloatArray): String {
+        if (notes.isEmpty()) return ""
+        val tri = notes.sorted()
+        val f = tri.first()
+        val iv = tri.map { Math.round(it - f) % 12 }.toSet()
+        val q = when {
+            4 in iv && 7 in iv -> ""
+            3 in iv && 7 in iv -> "m"
+            3 in iv && 6 in iv -> "dim"
+            4 in iv && 8 in iv -> "aug"
+            5 in iv && 7 in iv -> "sus4"
+            2 in iv && 7 in iv -> "sus2"
+            else -> "5"
+        } + when { 10 in iv -> "7"; 11 in iv -> "M7"; else -> "" }
+        return NOTES[Math.floorMod(60 + Math.round(f), 12)] + q
+    }
+
     fun nomNote(accord: Float): String {
         val n = 60 + Math.round(accord)
         return NOTES[Math.floorMod(n, 12)] + (Math.floorDiv(n, 12) - 1)

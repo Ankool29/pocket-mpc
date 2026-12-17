@@ -137,6 +137,7 @@ struct Repeat {
     int pad = 0;
     float velocite = 1.f;
     float accord = 0.f;
+    uint32_t ordre = 0;  // ordre d'appui, pour l'arpège « ordre joué »
 };
 
 // Réverbe Freeverb (Jezar, domaine public)
@@ -202,6 +203,12 @@ public:
     void definirEnregistrement(bool v) { enregistrement.store(v); }
     void definirMetronome(int mode) { metronome.store(mode); }
     void definirRepeat(int grille) { repeatGrille.store(std::max(1, grille)); }
+    // Arpégiateur : les notes tenues (voies de Note Repeat) sont jouées une par une.
+    // mode 0 montant, 1 descendant, 2 montant-descendant, 3 aléatoire, 4 ordre joué ; durée = part de la grille.
+    void definirArp(bool actif, int mode, int grille, int octaves, float duree) {
+        arpMode.store(mode); arpGrille.store(std::max(1, grille)); arpOctaves.store(std::clamp(octaves, 1, 4));
+        arpDuree.store(std::clamp(duree, 0.05f, 1.f)); arpActif.store(actif);
+    }
     void repeatDebut(int voie, int pad, float velocite, float accord);
     void repeatFin(int voie);
     void reglerFx(int i, float v) { if (i >= 0 && i < NB_FX) fx[i].store(v); }
@@ -283,6 +290,10 @@ private:
     std::atomic<bool> enregistrement{false}, modeSong{false};
     std::atomic<int> metronome{1};  // 0 : non, 1 : pendant REC et le décompte, 2 : toujours
     std::atomic<int> repeatGrille{24}, seqDemandee{0}, modeChangement{0}, boucleSong{-1};
+    std::atomic<bool> arpActif{false};
+    std::atomic<int> arpMode{0}, arpGrille{24}, arpOctaves{1};
+    std::atomic<float> arpDuree{0.5f};
+    uint32_t arpPas = 0, ordreRepeat = 0;  // fil audio
     std::atomic<float> fx[NB_FX];
     std::atomic<float> gainTrack[NB_TRACKS], picTrack[NB_TRACKS], velTrack[NB_TRACKS];
     std::atomic<float> panTrack[NB_TRACKS], revTrack[NB_TRACKS], delTrack[NB_TRACKS];

@@ -100,6 +100,16 @@ class TrackInfo(n: Int) {
     val synth = mutableStateListOf(*Synthe.DEFAUTS.toTypedArray()) // synthé Plaits (keygroup)
     var gamme by mutableIntStateOf(0)
     var tonique by mutableIntStateOf(0)
+    // Jeu aux pads (keygroup) : accords et arpégiateur
+    var accords by mutableStateOf(false)
+    var typeAccord by mutableIntStateOf(0)
+    var renversement by mutableIntStateOf(0)
+    var arp by mutableStateOf(false)
+    var arpMode by mutableIntStateOf(0)
+    var arpGrille by mutableIntStateOf(24)
+    var arpOctaves by mutableIntStateOf(1)
+    var arpDuree by mutableStateOf(0.5f)
+    var arpLatch by mutableStateOf(false)
     var active by mutableStateOf(n == 1) // affichée dans le projet (New Track)
 }
 
@@ -600,7 +610,8 @@ class Projet(private val ctx: Context) {
         fichier.writeText(
             JSONObject().put("version", 3).put("pads", tab).put("sequences", seqs)
                 .put("seqCourante", seqCourante).put("trackActive", trackActive).put("tracks", JSONArray().also { a ->
-                    for (t in tracks) a.put(JSONObject().put("nom", t.nom).put("type", t.type).put("volume", t.volume.toDouble()).put("mute", t.mute).put("solo", t.solo).put("arme", t.arme).put("velocite", t.velocite.toDouble()).put("active", t.active).put("pan", t.pan.toDouble()).put("envRev", t.envRev.toDouble()).put("envDel", t.envDel.toDouble()).put("synth", JSONObject().also { so -> Synthe.CLES.forEachIndexed { k, c -> so.put(c, t.synth[k].toDouble()) } }).put("gamme", t.gamme).put("tonique", t.tonique).put("inserts", JSONArray().also { ia ->
+                    for (t in tracks) a.put(JSONObject().put("nom", t.nom).put("type", t.type).put("volume", t.volume.toDouble()).put("mute", t.mute).put("solo", t.solo).put("arme", t.arme).put("velocite", t.velocite.toDouble()).put("active", t.active).put("pan", t.pan.toDouble()).put("envRev", t.envRev.toDouble()).put("envDel", t.envDel.toDouble()).put("synth", JSONObject().also { so -> Synthe.CLES.forEachIndexed { k, c -> so.put(c, t.synth[k].toDouble()) } }).put("gamme", t.gamme).put("tonique", t.tonique)
+                    .put("jeu", JSONObject().put("accords", t.accords).put("type", t.typeAccord).put("renv", t.renversement).put("arp", t.arp).put("mode", t.arpMode).put("grille", t.arpGrille).put("oct", t.arpOctaves).put("duree", t.arpDuree.toDouble()).put("latch", t.arpLatch)).put("inserts", JSONArray().also { ia ->
                         for (ins in t.inserts) ia.put(JSONObject().put("type", ins.type).put("actif", ins.actif).put("p", JSONArray().also { pa -> ins.p.forEach { pa.put(it.toDouble()) } }))
                     }))
                 }).put("song", so).put("songBoucle", boucleSong).put("changement", changement).put("fx", effets).put("mod", Mod.versJson(mod)).toString(),
@@ -699,6 +710,12 @@ class Projet(private val ctx: Context) {
                 if (so == null) tracks[t].synth[Synthe.SOURCE] = 0f // anciens projets : le keygroup garde son sample
                 tracks[t].gamme = o.optInt("gamme", 0)
                 tracks[t].tonique = o.optInt("tonique", 0)
+                o.optJSONObject("jeu")?.let { j ->
+                    val tr = tracks[t]
+                    tr.accords = j.optBoolean("accords"); tr.typeAccord = j.optInt("type"); tr.renversement = j.optInt("renv")
+                    tr.arp = j.optBoolean("arp"); tr.arpMode = j.optInt("mode"); tr.arpGrille = j.optInt("grille", 24)
+                    tr.arpOctaves = j.optInt("oct", 1); tr.arpDuree = j.optDouble("duree", 0.5).toFloat(); tr.arpLatch = j.optBoolean("latch")
+                }
                 o.optJSONArray("inserts")?.let { ia ->
                     for (k in 0 until minOf(4, ia.length())) {
                         val io = ia.getJSONObject(k)

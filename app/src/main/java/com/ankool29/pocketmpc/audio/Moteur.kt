@@ -113,6 +113,8 @@ object Moteur {
     external fun relacherAccord(pad: Int, accord: Float)
     /** Vide tous les pads et remet leurs réglages par défaut (changement de projet). */
     external fun toutVider()
+    /** Arpégiateur sur les notes tenues : mode 0 montant, 1 descendant, 2 aller-retour, 3 aléatoire, 4 ordre joué. */
+    external fun definirArp(actif: Boolean, mode: Int, grille: Int, octaves: Int, duree: Float)
     /** Réglage [k] (voir Synthe) du synthé Plaits de la track. */
     external fun reglerSynth(track: Int, k: Int, v: Float)
     external fun reglerTrackMix(track: Int, pan: Float, rev: Float, del: Float)

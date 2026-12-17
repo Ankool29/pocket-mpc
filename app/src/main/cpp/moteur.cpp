@@ -533,8 +533,9 @@ void Moteur::traiterEvenements(float fs) {
                 break;
             case REPEAT_DEBUT:
                 // Lecture arrêtée : l'horloge libre repart, la première répétition tombe une grille plus loin.
-                if (!lecture && !repeatsActifs()) posLibre = 1e-7;
-                repeats[e.voie] = {true, e.pad, e.valeur, e.accord};
+                // Arpège : la première note part tout de suite.
+                if (!lecture && !repeatsActifs()) { posLibre = arpActif.load() ? -1e-6 : 1e-7; arpPas = 0; }
+                repeats[e.voie] = {true, e.pad, e.valeur, e.accord, ++ordreRepeat};
                 break;
             case REPEAT_FIN:
                 repeats[e.voie].actif = false;
@@ -572,15 +573,51 @@ bool Moteur::finDeBoucle(float fs) {
 
 // Note Repeat : joue les pads tenus sur chaque point de la grille (avec le swing de la séquence).
 void Moteur::declencherRepeats(int64_t t, float fs, bool enregistre) {
-    if (!repeatsActifs()) return;
+    if (!repeatsActifs()) { arpPas = 0; return; }
     const Sequence* s = seqCourante();
-    const int64_t g = repeatGrille.load();
+    const bool arp = arpActif.load();
+    const int64_t g = arp ? arpGrille.load() : repeatGrille.load();
     const int64_t u = s ? std::max(1, s->swingUnite) : 24;
     const int64_t d = 2 * u * (s ? s->swing : 50) / 100 - u;  // retard des contretemps
     bool sur;
     if (d > 0 && modulo(t - d, 2 * u) == u) sur = modulo(t - d, g) == 0;  // contretemps swingué
     else sur = modulo(t, g) == 0 && !(d > 0 && modulo(t, 2 * u) == u);
     if (!sur) return;
+    if (arp) {  // une seule note par pas, choisie parmi les notes tenues
+        Repeat liste[NB_REPEATS * 4];
+        int n = 0;
+        for (const auto& r : repeats)
+            if (r.actif) liste[n++] = r;
+        if (arpMode.load() == 4) std::sort(liste, liste + n, [](const Repeat& a, const Repeat& b) { return a.ordre < b.ordre; });
+        else std::sort(liste, liste + n, [](const Repeat& a, const Repeat& b) { return a.accord < b.accord; });
+        const int base = n, oct = arpOctaves.load();
+        for (int o = 1; o < oct; ++o)
+            for (int i = 0; i < base; ++i) { liste[n] = liste[i]; liste[n].accord += 12.f * o; ++n; }
+        int i;
+        switch (arpMode.load()) {
+            case 1: i = n - 1 - (int)(arpPas % n); break;
+            case 2: { const int cycle = std::max(1, 2 * n - 2); const int k = (int)(arpPas % cycle); i = k < n ? k : cycle - k; break; }
+            case 3: alea = alea * 1664525u + 1013904223u; i = (int)((alea >> 16) % n); break;
+            default: i = (int)(arpPas % n); break;
+        }
+        ++arpPas;
+        const Repeat& r = liste[i];
+        const int64_t duree = std::max<int64_t>(1, (int64_t)(g * arpDuree.load()));
+        const int t = r.pad / PADS_PAR_TRACK;
+        if (synth.actif(t)) {
+            synth.noteOn(t, 60.f + r.accord, r.velocite * velTrack[t].load());
+            if (nbRelSynth < 64) relSynth[nbRelSynth++] = {ticksAbs + duree, t, 60.f + r.accord};
+        } else {
+            demarrerVoix({JOUER, r.pad, r.velocite, -1.f, -1.f, r.accord, 0}, fs);
+            if (noteOn(r.pad)) relacheA[r.pad] = ticksAbs + duree;
+        }
+        if (enregistre) {
+            int32_t tk; int64_t tr;
+            positionPourPad(r.pad, tk, tr);
+            frappes.pousser({tk, r.pad, r.velocite, tr, r.accord, 1, seqActive});
+        }
+        return;
+    }
     for (const auto& r : repeats) {
         if (!r.actif) continue;
         if (synth.actif(r.pad / PADS_PAR_TRACK)) synth.noteOn(r.pad / PADS_PAR_TRACK, 60.f + r.accord, r.velocite * velTrack[r.pad / PADS_PAR_TRACK].load(), (int)(0.08f * fs));
