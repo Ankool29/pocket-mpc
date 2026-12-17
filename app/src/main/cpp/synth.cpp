@@ -14,6 +14,9 @@ struct VoixSynth {
     bool gate = false, active = false;
     int pause = 0, etape = 0, restant = -1, silence = 0;
     uint32_t age = 0;
+    // Plaits travaille toujours par blocs fixes (le FM 6 op. en a besoin) : on consomme ce tampon
+    float tampon[plaits::kMaxBlockSize] = {};
+    int lus = (int)plaits::kMaxBlockSize;
 };
 
 Synth::Synth() : voix(new VoixSynth[NB_VOIX_SYNTH]) {
@@ -108,29 +111,35 @@ void Synth::rendre(float* const* bus, bool* sonne, int n, float fs) {
         const float gain = 0.35f * P(S_VOLUME) * (0.35f + 0.65f * v.vel) / 32768.f, aux = std::clamp(P(S_AUX), 0.f, 1.f);
         float* b = bus[t];
         float pic = 0.f;
-        for (int pos = 0; pos < n; pos += (int)plaits::kMaxBlockSize) {
-            const int k = std::min((int)plaits::kMaxBlockSize, n - pos);
-            if (v.restant > 0 && (v.restant -= k) <= 0) { v.gate = false; v.etape = 3; v.restant = -1; }
-            // ADSR, calculé par petit bloc
-            if (adsr) {
-                const float dt = k / fs;
-                switch (v.etape) {
-                    case 0: v.env += dt / std::max(0.001f, P(S_ATT)); if (v.env >= 1.f) { v.env = 1.f; v.etape = 1; } break;
-                    case 1: v.env -= dt * (1.f - P(S_SUS)) / std::max(0.001f, P(S_DEC)); if (v.env <= P(S_SUS)) { v.env = P(S_SUS); v.etape = 2; } break;
-                    case 2: v.env = P(S_SUS); break;
-                    default: v.env -= dt / std::max(0.005f, P(S_REL)); if (v.env < 0.f) v.env = 0.f; break;
+        constexpr int B = (int)plaits::kMaxBlockSize;
+        for (int pos = 0; pos < n;) {
+            if (v.lus >= B) {  // bloc suivant de Plaits, toujours de la même taille
+                if (v.restant > 0 && (v.restant -= B) <= 0) { v.gate = false; v.etape = 3; v.restant = -1; }
+                if (adsr) {
+                    const float dt = B / fs;
+                    switch (v.etape) {
+                        case 0: v.env += dt / std::max(0.001f, P(S_ATT)); if (v.env >= 1.f) { v.env = 1.f; v.etape = 1; } break;
+                        case 1: v.env -= dt * (1.f - P(S_SUS)) / std::max(0.001f, P(S_DEC)); if (v.env <= P(S_SUS)) { v.env = P(S_SUS); v.etape = 2; } break;
+                        case 2: v.env = P(S_SUS); break;
+                        default: v.env -= dt / std::max(0.005f, P(S_REL)); if (v.env < 0.f) v.env = 0.f; break;
+                    }
                 }
+                m.level = v.env;
+                m.trigger = (v.gate && v.pause == 0) ? 1.f : 0.f;
+                if (v.pause > 0) --v.pause;
+                v.voix.Render(patch, m, f, B);
+                for (int j = 0; j < B; ++j) v.tampon[j] = ((1.f - aux) * f[j].out + aux * f[j].aux) * gain;
+                v.lus = 0;
             }
-            m.level = v.env;
-            m.trigger = (v.gate && v.pause == 0) ? 1.f : 0.f;
-            if (v.pause > 0) --v.pause;
-            v.voix.Render(patch, m, f, k);
+            const int k = std::min(B - v.lus, n - pos);
             for (int j = 0; j < k; ++j) {
-                const float s = ((1.f - aux) * f[j].out + aux * f[j].aux) * gain;
+                const float s = v.tampon[v.lus + j];
                 b[2 * (pos + j)] += s;
                 b[2 * (pos + j) + 1] += s;
                 pic = std::max(pic, std::fabs(s));
             }
+            v.lus += k;
+            pos += k;
         }
         sonne[t] = true;
         // Fin de voix : ADSR retombé, ou LPG silencieux depuis 0,3 s après la porte
