@@ -1247,7 +1247,7 @@ private fun PageSequenceurOxi(projet: Projet, etat: EtatUi) {
                     }
                 }
             }
-            Column(Modifier.fillMaxWidth().height(50.dp).clip(RoundedCornerShape(6.dp)).background(Color.Black).padding(horizontal = 8.dp, vertical = 2.dp)) {
+            Column(Modifier.fillMaxWidth().height(56.dp).clip(RoundedCornerShape(6.dp)).background(Color.Black).padding(horizontal = 8.dp, vertical = 3.dp)) {
                 for ((txt, c) in lignesOled.take(3)) Text(txt, color = c, fontSize = 10.sp, lineHeight = 15.sp, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
