@@ -97,6 +97,9 @@ class TrackInfo(n: Int) {
     var envRev by mutableStateOf(0f)
     var envDel by mutableStateOf(0f)
     val inserts = List(4) { InsertInfo() }
+    val synth = mutableStateListOf(*Synthe.DEFAUTS.toTypedArray()) // synthé Plaits (keygroup)
+    var gamme by mutableIntStateOf(0)
+    var tonique by mutableIntStateOf(0)
     var active by mutableStateOf(n == 1) // affichée dans le projet (New Track)
 }
 
@@ -299,7 +302,7 @@ class Projet(private val ctx: Context) {
             val accord = f[i + 4] / 100f
             val boucle = s.longueurTrack((pad / PADS_PAR_TRACK).coerceIn(0, NB_TRACKS - 1))
             when {
-                f[i + 2] < 0 -> s.relacher(tick, tour, pad, decalage, boucle)
+                f[i + 2] < 0 -> s.relacher(tick, tour, pad, decalage, boucle, accord)
                 f[i + 5] == 1L -> s.ajouterFrappeExacte(tick, pad, vel, accord, maxOf(1, grilleRepeat / 2))
                 else -> s.ajouterFrappe(tick, tour, pad, vel, decalage, accord, boucle)
             }
@@ -321,11 +324,17 @@ class Projet(private val ctx: Context) {
             Moteur.reglerVelociteTrack(t, tr.velocite)
             Moteur.reglerTrackMix(t, tr.pan, tr.envRev, tr.envDel)
             appliquerInserts(t)
+            appliquerSynth(t)
             appliquerSoloPads(t)
         }
     }
 
     /** Pad Mixer : prévient le moteur si un pad de la track [t] est en solo. */
+    fun appliquerSynth(t: Int) {
+        val tr = tracks[t]
+        for (k in 0 until Synthe.NB) Moteur.reglerSynth(t, k, if (k == Synthe.SOURCE && tr.type != 1) 0f else tr.synth[k])
+    }
+
     fun appliquerInserts(t: Int) {
         tracks[t].inserts.forEachIndexed { k, ins ->
             Moteur.reglerInsert(t, k, if (ins.actif) ins.type else 0, ins.p[0], ins.p[1], ins.p[2], ins.p[3])
@@ -354,6 +363,7 @@ class Projet(private val ctx: Context) {
             this.type = type
             nom = if (type == 0) "Drum $n" else "Keys $n"
             volume = 1f; velocite = 1f; mute = false; solo = false; arme = true
+            Synthe.DEFAUTS.forEachIndexed { k, v -> synth[k] = v } // un nouveau keygroup joue Plaits
         }
         trackActive = t
         appliquerMix()
@@ -583,7 +593,7 @@ class Projet(private val ctx: Context) {
         fichier.writeText(
             JSONObject().put("version", 3).put("pads", tab).put("sequences", seqs)
                 .put("seqCourante", seqCourante).put("trackActive", trackActive).put("tracks", JSONArray().also { a ->
-                    for (t in tracks) a.put(JSONObject().put("nom", t.nom).put("type", t.type).put("volume", t.volume.toDouble()).put("mute", t.mute).put("solo", t.solo).put("arme", t.arme).put("velocite", t.velocite.toDouble()).put("active", t.active).put("pan", t.pan.toDouble()).put("envRev", t.envRev.toDouble()).put("envDel", t.envDel.toDouble()).put("inserts", JSONArray().also { ia ->
+                    for (t in tracks) a.put(JSONObject().put("nom", t.nom).put("type", t.type).put("volume", t.volume.toDouble()).put("mute", t.mute).put("solo", t.solo).put("arme", t.arme).put("velocite", t.velocite.toDouble()).put("active", t.active).put("pan", t.pan.toDouble()).put("envRev", t.envRev.toDouble()).put("envDel", t.envDel.toDouble()).put("synth", JSONObject().also { so -> Synthe.CLES.forEachIndexed { k, c -> so.put(c, t.synth[k].toDouble()) } }).put("gamme", t.gamme).put("tonique", t.tonique).put("inserts", JSONArray().also { ia ->
                         for (ins in t.inserts) ia.put(JSONObject().put("type", ins.type).put("actif", ins.actif).put("p", JSONArray().also { pa -> ins.p.forEach { pa.put(it.toDouble()) } }))
                     }))
                 }).put("song", so).put("songBoucle", boucleSong).put("changement", changement).put("fx", effets).put("mod", Mod.versJson(mod)).toString(),
@@ -677,6 +687,11 @@ class Projet(private val ctx: Context) {
                 tracks[t].pan = o.optDouble("pan", 0.0).toFloat()
                 tracks[t].envRev = o.optDouble("envRev", 0.0).toFloat()
                 tracks[t].envDel = o.optDouble("envDel", 0.0).toFloat()
+                val so = o.optJSONObject("synth")
+                Synthe.CLES.forEachIndexed { k, c -> tracks[t].synth[k] = so?.optDouble(c, Synthe.DEFAUTS[k].toDouble())?.toFloat() ?: Synthe.DEFAUTS[k] }
+                if (so == null) tracks[t].synth[Synthe.SOURCE] = 0f // anciens projets : le keygroup garde son sample
+                tracks[t].gamme = o.optInt("gamme", 0)
+                tracks[t].tonique = o.optInt("tonique", 0)
                 o.optJSONArray("inserts")?.let { ia ->
                     for (k in 0 until minOf(4, ia.length())) {
                         val io = ia.getJSONObject(k)

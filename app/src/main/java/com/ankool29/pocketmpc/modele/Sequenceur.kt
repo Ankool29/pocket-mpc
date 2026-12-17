@@ -60,7 +60,8 @@ class Sequenceur {
 
     fun longueurTrack(t: Int) = if (longueursTracks[t] > 0) longueursTracks[t] * Quantif.TICKS_MESURE else longueur
 
-    private val ouvertes = HashMap<Int, Pair<Note, Long>>() // pad -> (note, début absolu)
+    private val ouvertes = HashMap<Long, Pair<Note, Long>>() // (pad, note) -> (note, début absolu)
+    private fun cle(pad: Int, accord: Float) = pad.toLong() * 10000 + Math.round(accord * 10) + 5000
 
     /**
      * Frappe jouée en direct pendant l'enregistrement.
@@ -76,7 +77,7 @@ class Sequenceur {
         // on ne la rejoue pas à ce tour-là.
         val note = Note(Math.floorMod(q, l).toInt(), pad, velocite, 0, if (joue > tete) Math.floorDiv(joue, l) else -1, accord)
         notes.add(note)
-        ouvertes[pad] = note to reel
+        ouvertes[cle(pad, accord)] = note to reel
         return note
     }
 
@@ -88,8 +89,8 @@ class Sequenceur {
     }
 
     /** Relâchement du pad : fixe la durée de la note (utile en mode Note-on). */
-    fun relacher(tickBrut: Int, tour: Long, pad: Int, decalage: Int = 0, boucle: Int = longueur) {
-        val (note, debut) = ouvertes.remove(pad) ?: return
+    fun relacher(tickBrut: Int, tour: Long, pad: Int, decalage: Int = 0, boucle: Int = longueur, accord: Float = 0f) {
+        val (note, debut) = ouvertes.remove(cle(pad, accord)) ?: return
         note.longueur = maxOf(1L, tour * boucle + tickBrut - decalage - debut).toInt()
     }
 

@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "inserts.h"
+#include "synth.h"
 
 namespace pm {
 
@@ -175,10 +176,12 @@ public:
     Moteur();
     // --- Fil d'interface : sons ---
     void jouer(int pad, float velocite, float debut = -1.f, float fin = -1.f, float accord = 0.f);
-    void relacher(int pad);
+    void relacher(int pad, float accord = NAN);
     void toutCouper();
     void definir(int pad, std::shared_ptr<Echantillon> e);  // nullptr = vider
     void definirCouche(int pad, int c, std::shared_ptr<Echantillon> e);  // couche 0..2 en plus du son du pad
+    void reglerSynth(int t, int k, float v) { if (t >= 0 && t < NB_TRACKS && k >= 0 && k < NB_PARAMS_SYNTH) synth.p[t][k].store(v); }
+    Synth synth;
     void ecouter(std::shared_ptr<Echantillon> e);           // pré-écoute du Browser (nullptr = arrêter)
     void copier(int src, int dst, float debut, float fin);  // partage le son (chop)
     void regler(int pad, int param, float valeur);
@@ -283,6 +286,9 @@ private:
     std::atomic<float> gainTrack[NB_TRACKS], picTrack[NB_TRACKS], velTrack[NB_TRACKS];
     std::atomic<float> panTrack[NB_TRACKS], revTrack[NB_TRACKS], delTrack[NB_TRACKS];
     static constexpr int NB_INSERTS = 4;
+    struct RelSynth { int64_t tick; int t; float note; };
+    RelSynth relSynth[64];
+    int nbRelSynth = 0;  // relâchements programmés des notes de synthé (fil audio)
     std::atomic<int> insType[NB_TRACKS][NB_INSERTS];
     std::atomic<float> insP[NB_TRACKS][NB_INSERTS][4];
     EtatInsert etatsIns[NB_TRACKS][NB_INSERTS];  // fil audio seulement

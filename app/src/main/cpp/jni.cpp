@@ -141,6 +141,8 @@ JNIEXPORT void JNICALL FN(jouerTranche)(JNIEnv*, jobject, jint pad, jfloat vel, 
     gMoteur.jouer(pad, vel, debut, fin);
 }
 JNIEXPORT void JNICALL FN(relacher)(JNIEnv*, jobject, jint pad) { gMoteur.relacher(pad); }
+JNIEXPORT void JNICALL FN(relacherAccord)(JNIEnv*, jobject, jint pad, jfloat accord) { gMoteur.relacher(pad, accord); }
+JNIEXPORT void JNICALL FN(reglerSynth)(JNIEnv*, jobject, jint t, jint k, jfloat v) { gMoteur.reglerSynth(t, k, v); }
 JNIEXPORT void JNICALL FN(toutCouper)(JNIEnv*, jobject) { gMoteur.toutCouper(); }
 
 JNIEXPORT void JNICALL FN(charger)(JNIEnv* env, jobject, jint pad, jfloatArray donnees, jfloat freq) {

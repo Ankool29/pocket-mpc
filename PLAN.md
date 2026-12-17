@@ -51,6 +51,7 @@ Tout nouvel écran suit ces règles.
 | Song (339) | Page **Séq. / Song**, onglet Song | ✅ | Étapes (séquence × passages), réordonner, boucle sur une étape, étape en cours affichée. |
 | Live Control, MIDI Control, Key Ranges, Pad Color, Clip Matrix (333–505) | — | ✖ | Lié au matériel ou au live avancé. |
 | Effets (inserts et envois) | Page **FX** (onglets Inserts / Général) | ✅ | 4 inserts par track (filtre, EQ 3 bandes, compresseur, saturation, bitcrusher), ordre réglable ; réverbe et délai communs en envoi. |
+| Keygroup (synthé) | Page **Synth** (bouton SYNTH quand la track active est un keygroup) | ✅ | Plaits (Mutable Instruments, MIT) : 24 moteurs, Harmoniques / Timbre / Morph, LPG ou ADSR, 8 voix poly ou mono, OUT/AUX, vélocité → timbre ; gammes et tonique sur les pads ; relâchement note par note. |
 | Sampler (enregistrement) | Page **Sampler** | ✅ | Depuis Pad Edit : entrée micro ou USB, vumètre, seuil avec pré-roulement ou départ immédiat, durée max, normaliser, couper le silence final, écouter puis garder dans le pad. |
 | Q-Links | Remplacés par la page **Mod** (E16) | ✖ | Les 16 encodeurs assignables les remplacent. |
 | DrumSynth (452) et instruments | Tracks **keygroup** | ⬜ | Moteurs de synthèse libres : Plaits, Open303, msfa (DX7). Voir la liste dans la mémoire du projet. |
@@ -67,7 +68,7 @@ Tout nouvel écran suit ces règles.
 6. ~~FX par track~~ et ~~Pad Edit priorité 2~~ (faits).
 7. ~~Mod (E16)~~ (fait).
 8. ~~Sampler~~ (fait).
-9. **Keygroups** : premier moteur de synthèse (Plaits), gammes et accords sur les pads.
+9. ~~Keygroups~~ (fait) : synthé Plaits (24 moteurs, 8 voix), gammes sur les pads. Reste : accords sur un pad, autres moteurs (liste des moteurs open source notée en mémoire).
 10. Kits **.xpm**.
 
 ## Bonus (si l'envie vient)

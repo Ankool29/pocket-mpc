@@ -33,6 +33,8 @@ import android.media.AudioDeviceInfo
 import androidx.core.content.ContextCompat
 import com.ankool29.pocketmpc.audio.Enregistreur
 import com.ankool29.pocketmpc.audio.Traitement
+import com.ankool29.pocketmpc.modele.Synthe
+import com.ankool29.pocketmpc.modele.Gammes
 import android.view.HapticFeedbackConstants
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -112,7 +114,7 @@ import kotlin.math.roundToInt
 /** Pages de l'application. */
 enum class Page(val titre: String) {
     PRINCIPALE(""), PADS("Pads"), TEMPO("Tempo"), PAD_EDIT("Pad Edit"), CHOP("Chop"),
-    PAD_MIX("Pad Mix"), MOD("Mod"), FX("FX"), EDIT("Édit"), BROWSER("Browser"), MUTE("Mute"), SEQUENCES("Séquences"), GRILLE("Grille"), MIXER("Mixer"), SAMPLER("Sampler"),
+    PAD_MIX("Pad Mix"), MOD("Mod"), FX("FX"), EDIT("Édit"), BROWSER("Browser"), MUTE("Mute"), SEQUENCES("Séquences"), GRILLE("Grille"), MIXER("Mixer"), SAMPLER("Sampler"), SYNTH("Synth"),
 }
 
 class EtatUi {
@@ -296,7 +298,7 @@ private fun ColumnScope.PagePrincipale(projet: Projet, etat: EtatUi) {
                 Choix("SOLO", track.solo, Modifier.weight(1f).fillMaxHeight(), couleur = Color(0xFF2F8FE0), taille = 14) { track.solo = !track.solo; projet.appliquerMix() }
                 Choix("REC", track.arme, Modifier.weight(1f).fillMaxHeight(), taille = 14) { track.arme = !track.arme }
             }
-            val boutons = listOf("PADS" to Page.PADS, "MUTE" to Page.MUTE, "MIXER" to Page.MIXER, "PAD EDIT" to Page.PAD_EDIT, "PAD MIX" to Page.PAD_MIX, "MOD" to Page.MOD, "FX" to Page.FX, "ÉDIT" to Page.EDIT, "SONG" to Page.SEQUENCES)
+            val boutons = listOf("PADS" to Page.PADS, "MUTE" to Page.MUTE, "MIXER" to Page.MIXER, (if (projet.tracks[projet.trackActive].type == 1) "SYNTH" to Page.SYNTH else "PAD EDIT" to Page.PAD_EDIT), "PAD MIX" to Page.PAD_MIX, "MOD" to Page.MOD, "FX" to Page.FX, "ÉDIT" to Page.EDIT, "SONG" to Page.SEQUENCES)
             for (ligne in boutons.chunked(3)) {
                 Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for ((nom, page) in ligne) {
@@ -750,7 +752,9 @@ private fun ColumnScope.PagePads(projet: Projet, etat: EtatUi) {
     if (keygroup || etat.niveaux != 0) {
         Ligne {
             if (keygroup) {
-                Text("Keygroup : le son du pad A1, joué en gamme chromatique", color = Couleurs.Texte2, fontSize = 14.sp)
+                val trk = projet.tracks[projet.trackActive]
+                MenuValeur(Gammes.NOMS[trk.gamme], Gammes.NOMS.mapIndexed { i, n -> n to i }) { trk.gamme = it }
+                MenuValeur(Gammes.NOTES[trk.tonique], Gammes.NOTES.mapIndexed { i, n -> n to i }) { trk.tonique = it }
             } else {
                 Text("16 Levels sur ${Projet.nomPad(etat.source16)}", color = Couleurs.Texte2, fontSize = 14.sp)
                 Choix("Vélocité", etat.niveaux == 1, taille = 14) { etat.niveaux = 1 }
@@ -781,6 +785,7 @@ private fun Banques(etat: EtatUi) {
 private fun GrillePads(projet: Projet, etat: EtatUi, modifier: Modifier, jouable: Boolean = true) {
     val vue = LocalView.current
     val doigts = remember { HashMap<Long, Int>() } // doigt -> pad joué
+    val accordsDoigts = remember { HashMap<Long, Float>() } // doigt -> note (keygroup)
     val locaux = remember { HashMap<Long, Int>() } // doigt -> case allumée
     val voies = remember { HashMap<Long, Int>() } // doigt -> voie de Note Repeat
     val base = projet.trackActive * Projet.PADS_PAR_TRACK
@@ -804,7 +809,7 @@ private fun GrillePads(projet: Projet, etat: EtatUi, modifier: Modifier, jouable
                             val vel = if (etat.fullLevel) 1f else 1f - 0.8f * fy
                             // Keygroup : pad A1 en gamme chromatique. 16 Levels : le pad source avec 16 vélocités ou accords.
                             val (cible, v, accord) = when {
-                                kg -> Triple(b, vel, (local + 12 * etat.octave).toFloat())
+                                kg -> projet.tracks[projet.trackActive].let { trk -> Triple(b, vel, Gammes.accord(local, etat.octave, trk.gamme, trk.tonique)) }
                                 etat.niveaux == 1 -> Triple(etat.source16, (local + 1) / 16f, 0f)
                                 etat.niveaux == 2 -> Triple(etat.source16, vel, (local + 12 * etat.octave).toFloat())
                                 else -> Triple(pad, vel, 0f)
@@ -812,6 +817,7 @@ private fun GrillePads(projet: Projet, etat: EtatUi, modifier: Modifier, jouable
                             Moteur.jouerAccord(cible, v, accord) // le son part avant tout le reste
                             val id = c.id.value
                             doigts[id] = cible
+                            accordsDoigts[id] = if (kg) accord else Float.NaN
                             locaux[id] = local
                             if (etat.noteRepeat && jouable) {
                                 (0 until 10).firstOrNull { it !in voies.values }?.let { voie ->
@@ -824,7 +830,8 @@ private fun GrillePads(projet: Projet, etat: EtatUi, modifier: Modifier, jouable
                             vue.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                         } else if (!c.pressed && c.previousPressed) {
                             val id = c.id.value
-                            doigts.remove(id)?.let { Moteur.relacher(it) }
+                            val acc = accordsDoigts.remove(id) ?: Float.NaN
+                            doigts.remove(id)?.let { if (acc.isNaN()) Moteur.relacher(it) else Moteur.relacherAccord(it, acc) }
                             voies.remove(id)?.let { Moteur.repeatFin(it) }
                             locaux.remove(id)?.let { etat.allumes[it] = false }
                         }
@@ -843,7 +850,8 @@ private fun GrillePads(projet: Projet, etat: EtatUi, modifier: Modifier, jouable
                     val allume = etat.allumes[local]
                     val choisi = !keygroup && etat.niveaux == 0 && projet.padChoisi(etat) == pad
                     val etiquette = when {
-                        keygroup || etat.niveaux == 2 -> "%+d".format(local + 12 * etat.octave)
+                        keygroup -> projet.tracks[projet.trackActive].let { trk -> Gammes.nomNote(Gammes.accord(local, etat.octave, trk.gamme, trk.tonique)) }
+                        etat.niveaux == 2 -> "%+d".format(local + 12 * etat.octave)
                         etat.niveaux == 1 -> "Vél. ${(local + 1) * 100 / 16} %"
                         else -> info.nom
                     }
@@ -884,6 +892,7 @@ private fun ColumnScope.PageSecondaire(projet: Projet, etat: EtatUi, bib: Biblio
                 Page.EDIT -> PageEditTrack(projet)
                 Page.BROWSER -> PageBrowser(projet, etat, bib)
                 Page.SAMPLER -> PageSampler(projet, etat)
+                Page.SYNTH -> PageSynth(projet, etat)
                 Page.MUTE -> PageMute(projet, etat)
                 Page.SEQUENCES -> PageSequences(projet, etat)
                 Page.MIXER -> PageMixer(projet, etat)
@@ -1368,6 +1377,85 @@ private fun CaseMute(
             }
         }
     }
+}
+
+// ---------- Synthé Plaits (tracks keygroup) ----------
+
+@Composable
+private fun PageSynth(projet: Projet, etat: EtatUi) {
+    val t = projet.trackActive
+    val tr = projet.tracks[t]
+    if (tr.type != 1) { Aide("Cette page sert aux tracks keygroup. Crée une track « + Keygroup » depuis la page principale."); return }
+    var grille by remember { mutableStateOf(false) }
+    fun regler(k: Int, v: Float) {
+        tr.synth[k] = v
+        projet.appliquerSynth(t)
+        Mod.apprendre(projet, Cible(4, t, k))
+    }
+    val s = tr.synth
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Choix("Plaits", s[Synthe.SOURCE] >= 0.5f, Modifier.weight(1f), taille = 14) { tr.synth[Synthe.SOURCE] = 1f; projet.appliquerSynth(t) }
+        Choix("Sample du pad A1", s[Synthe.SOURCE] < 0.5f, Modifier.weight(1.4f), taille = 14) { tr.synth[Synthe.SOURCE] = 0f; projet.appliquerSynth(t) }
+    }
+    if (s[Synthe.SOURCE] < 0.5f) {
+        Aide("La track joue le son du pad A1 en gamme sur les pads. Charge-le et règle-le dans Pad Edit (bouton ci-dessous).")
+        Bouton("Ouvrir Pad Edit (pad A1)", Modifier.fillMaxWidth()) { etat.padLocal = 0; etat.banque = 0; etat.page = Page.PAD_EDIT }
+        return
+    }
+    val m = s[Synthe.MOTEUR].roundToInt().coerceIn(0, 23)
+    // Moteur : nom en grand, grille des 24 au toucher (3 banques de 8 comme sur Plaits)
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color.Black).clickable { grille = !grille }.padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("MOTEUR ${m + 1}", color = Couleurs.Texte2, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            Text(if (grille) "▲" else "▼ changer", color = Couleurs.Texte2, fontSize = 12.sp)
+        }
+        Text(Synthe.MOTEURS[m].first, color = Couleurs.Cyan, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        Text(Synthe.MOTEURS[m].second, color = Couleurs.Texte2, fontSize = 13.sp)
+    }
+    if (grille) {
+        val banques = listOf("Nouveaux (Plaits 1.2)" to Couleurs.Vert, "Hauteurs" to Couleurs.Rouge, "Bruits et percussions" to Couleurs.Jaune)
+        banques.forEachIndexed { b, (nom, coul) ->
+            Titre(nom)
+            for (ligne in (b * 8 until b * 8 + 8).chunked(2)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for (i in ligne) Choix(Synthe.MOTEURS[i].first, m == i, Modifier.weight(1f), couleur = coul.copy(alpha = 0.85f), taille = 12) { regler(Synthe.MOTEUR, i.toFloat()); grille = false }
+                }
+            }
+        }
+    }
+    Reglage("Harmoniques", s[Synthe.HARMO], 0f..1f, pourcent(s[Synthe.HARMO]), 0.5f) { regler(Synthe.HARMO, it) }
+    Reglage("Timbre", s[Synthe.TIMBRE], 0f..1f, pourcent(s[Synthe.TIMBRE]), 0.5f) { regler(Synthe.TIMBRE, it) }
+    Reglage("Morph", s[Synthe.MORPH], 0f..1f, pourcent(s[Synthe.MORPH]), 0.5f) { regler(Synthe.MORPH, it) }
+    Titre("Enveloppe")
+    val adsr = s[Synthe.MODE_ENV] >= 0.5f
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Choix("ADSR (notes tenues)", adsr, Modifier.weight(1.2f), taille = 13) { regler(Synthe.MODE_ENV, 1f) }
+        Choix("LPG (percussif)", !adsr, Modifier.weight(1f), taille = 13) { regler(Synthe.MODE_ENV, 0f) }
+    }
+    if (adsr) {
+        Reglage("Attaque", s[Synthe.ATT], 0.001f..3f, "%.3f s".format(s[Synthe.ATT]), 0.005f) { regler(Synthe.ATT, it) }
+        Reglage("Déclin", s[Synthe.DEC], 0.01f..3f, "%.2f s".format(s[Synthe.DEC]), 0.3f) { regler(Synthe.DEC, it) }
+        Reglage("Maintien", s[Synthe.SUS], 0f..1f, pourcent(s[Synthe.SUS]), 0.7f) { regler(Synthe.SUS, it) }
+        Reglage("Relâchement", s[Synthe.REL], 0.005f..5f, "%.2f s".format(s[Synthe.REL]), 0.3f) { regler(Synthe.REL, it) }
+    } else {
+        Reglage("Déclin", s[Synthe.DECLIN], 0f..1f, pourcent(s[Synthe.DECLIN]), 0.5f) { regler(Synthe.DECLIN, it) }
+        Reglage("Couleur du LPG", s[Synthe.COULEUR], 0f..1f, pourcent(s[Synthe.COULEUR]), 0.5f) { regler(Synthe.COULEUR, it) }
+        Aide("Le LPG de Plaits : chaque note frappe un filtre-ampli qui retombe tout seul (déclin). La couleur va d'un simple VCA à un filtre qui s'assombrit.")
+    }
+    Titre("Jeu")
+    Reglage("Volume", s[Synthe.VOLUME], 0f..1f, pourcent(s[Synthe.VOLUME]), 0.8f) { regler(Synthe.VOLUME, it) }
+    Reglage("Transposition", s[Synthe.TRANSPO], -24f..24f, "%+d dt".format(s[Synthe.TRANSPO].roundToInt()), 0f, entier = true) { regler(Synthe.TRANSPO, it) }
+    Reglage("Vélocité → timbre", s[Synthe.VEL_TIMBRE], 0f..1f, pourcent(s[Synthe.VEL_TIMBRE]), 0.3f) { regler(Synthe.VEL_TIMBRE, it) }
+    Reglage("Sortie OUT ↔ AUX", s[Synthe.AUX], 0f..1f, if (s[Synthe.AUX] < 0.02f) "OUT" else if (s[Synthe.AUX] > 0.98f) "AUX" else pourcent(s[Synthe.AUX]), 0f) { regler(Synthe.AUX, it) }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Choix("Poly (8 voix)", s[Synthe.MONO] < 0.5f, Modifier.weight(1f), taille = 13) { regler(Synthe.MONO, 0f) }
+        Choix("Mono", s[Synthe.MONO] >= 0.5f, Modifier.weight(1f), taille = 13) { regler(Synthe.MONO, 1f) }
+    }
+    Aide("AUX est la deuxième sortie de Plaits : une variante du son (sous-oscillateur, autre forme d'onde, bruit…). Les inserts, le Mixer et la page Mod (cible « Synth ») s'appliquent à cette track comme aux autres.")
+    Bouton("Jouer aux pads", Modifier.fillMaxWidth().height(54.dp), couleur = Couleurs.RougeSombre) { etat.page = Page.PADS }
 }
 
 // ---------- Sampler ----------
@@ -2406,12 +2494,13 @@ private fun EditeurCible(projet: Projet, etat: EtatUi, c: Cible, changer: (Cible
                     0 -> Cible(0, projet.padChoisi(etat), Moteur.FILTRE)
                     1 -> Cible(1, projet.trackActive, 0)
                     2 -> Cible(2, projet.trackActive, 0, 0)
+                    4 -> Cible(4, (tracks.firstOrNull { projet.tracks[it].type == 1 } ?: projet.trackActive), Synthe.TIMBRE)
                     else -> Cible(3, 0)
                 },
             )
         }
         val t = if (c.type == 0) c.a / Projet.PADS_PAR_TRACK else c.a
-        if (c.type in 0..2) Champ("TRACK", "${t + 1} · ${projet.tracks[t].nom}", tracks.map { "${it + 1} · ${projet.tracks[it].nom}" to it }) { nt ->
+        if (c.type in 0..2 || c.type == 4) Champ("TRACK", "${t + 1} · ${projet.tracks[t].nom}", tracks.map { "${it + 1} · ${projet.tracks[it].nom}" to it }) { nt ->
             changer(if (c.type == 0) c.copy(a = nt * Projet.PADS_PAR_TRACK + c.a % Projet.PADS_PAR_TRACK) else c.copy(a = nt))
         }
         when (c.type) {
@@ -2427,6 +2516,7 @@ private fun EditeurCible(projet: Projet, etat: EtatUi, c: Cible, changer: (Cible
                 val noms = Inserts.PARAMS[ins[c.b].type]
                 Champ("RÉGLAGE", noms[c.c].ifBlank { "Param. ${c.c + 1}" }, (0 until 4).map { noms[it].ifBlank { "Param. ${it + 1}" } to it }) { changer(c.copy(c = it)) }
             }
+            4 -> Champ("RÉGLAGE", Mod.PARAMS_SYNTH.firstOrNull { it.first == c.b }?.second ?: "?", Mod.PARAMS_SYNTH.map { it.second to it.first }) { changer(c.copy(b = it)) }
             else -> Champ("RÉGLAGE", Mod.PARAMS_GENERAL[c.a], Mod.PARAMS_GENERAL.mapIndexed { k, n -> n to k }) { changer(c.copy(a = it)) }
         }
         if (c.type == 2 && projet.tracks[c.a].inserts[c.b].type == 0) Aide("Cet emplacement n'a pas encore d'effet : choisis-en un dans FX → Inserts.")

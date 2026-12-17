@@ -86,8 +86,8 @@ void Moteur::jouer(int pad, float velocite, float debut, float fin, float accord
     if (valide(pad)) pousser({JOUER, pad, velocite, debut, fin, accord, 0});
 }
 
-void Moteur::relacher(int pad) {
-    if (valide(pad) && noteOn(pad)) pousser({RELACHER, pad, 0.f, -1.f, -1.f});  // Note-on seulement
+void Moteur::relacher(int pad, float accord) {
+    if (valide(pad) && (noteOn(pad) || synth.actif(pad / PADS_PAR_TRACK))) pousser({RELACHER, pad, 0.f, -1.f, -1.f, accord});  // Note-on ou synthé
 }
 
 void Moteur::toutCouper() { pousser({TOUT_COUPER, -1, 0.f, -1.f, -1.f}); }
@@ -224,6 +224,7 @@ void Moteur::copierDepuis(Moteur& src) {
         panTrack[t].store(src.panTrack[t].load());
         revTrack[t].store(src.revTrack[t].load());
         delTrack[t].store(src.delTrack[t].load());
+        synth.copierParams(src.synth);
         for (int k = 0; k < NB_INSERTS; ++k) {
             insType[t][k].store(src.insType[t][k].load());
             for (int j = 0; j < 4; ++j) insP[t][k][j].store(src.insP[t][k][j].load());
@@ -331,6 +332,10 @@ Voix* Moteur::lancerVoix(const Echantillon* ech, int pad, float vol, float pan, 
 
 void Moteur::demarrerVoix(const Evenement& e, float fs, bool suivre) {
     const int p = e.pad;
+    if (synth.actif(p / PADS_PAR_TRACK)) {  // track keygroup jouée par Plaits
+        synth.noteOn(p / PADS_PAR_TRACK, 60.f + e.accord, e.valeur * velTrack[p / PADS_PAR_TRACK].load());
+        return;
+    }
     if (std::lround(params[p][MODE].load()) == 2) {  // Toggle : une frappe lance, la suivante arrête
         for (auto& v : voix)
             if (v.active && v.pad == p && !v.relachee) { relacherPad(p, fs, relache(p)); return; }
@@ -446,6 +451,8 @@ void Moteur::arreterInterne(float fs) {
     lecture = false;
     for (int p = 0; p < NB_PADS; ++p)
         if (relacheA[p] >= 0) { relacherPad(p, fs, relache(p)); relacheA[p] = -1; }
+    for (int i = 0; i < nbRelSynth; ++i) synth.noteOff(relSynth[i].t, relSynth[i].note);
+    nbRelSynth = 0;
 }
 
 void Moteur::traiterEvenements(float fs) {
@@ -462,8 +469,9 @@ void Moteur::traiterEvenements(float fs) {
                 }
                 break;
             case RELACHER:
-                relacherPad(e.pad, fs, relache(e.pad));
-                if (valide(e.pad))
+                if (valide(e.pad) && synth.actif(e.pad / PADS_PAR_TRACK)) synth.noteOff(e.pad / PADS_PAR_TRACK, std::isnan(e.accord) ? NAN : 60.f + e.accord);
+                else relacherPad(e.pad, fs, relache(e.pad));
+                if (valide(e.pad) && !synth.actif(e.pad / PADS_PAR_TRACK))
                     for (int k = SIM1; k <= SIM4; ++k) {
                         const int cible = (int)std::lround(params[e.pad][k].load()) - 1;
                         const int q = e.pad / PADS_PAR_TRACK * PADS_PAR_TRACK + cible;
@@ -472,7 +480,7 @@ void Moteur::traiterEvenements(float fs) {
                 if (enregistre) {
                     int32_t tk; int64_t tr;
                     positionPourPad(e.pad, tk, tr);
-                    frappes.pousser({tk, e.pad, -1.f, tr, 0.f, 0, seqActive});
+                    frappes.pousser({tk, e.pad, -1.f, tr, std::isnan(e.accord) ? 0.f : e.accord, 0, seqActive});
                 }
                 break;
             case COUPER_PAD:  // le son va être libéré : coupure immédiate
@@ -480,6 +488,7 @@ void Moteur::traiterEvenements(float fs) {
                     if (v.active && v.pad == e.pad) v.active = false;
                 break;
             case TOUT_COUPER:
+                synth.toutRelacher();
                 for (auto& v : voix)
                     if (v.active) { v.relachee = true; v.pente = 1.f / (0.005f * fs); }
                 break;
@@ -554,7 +563,8 @@ void Moteur::declencherRepeats(int64_t t, float fs, bool enregistre) {
     if (!sur) return;
     for (const auto& r : repeats) {
         if (!r.actif) continue;
-        demarrerVoix({JOUER, r.pad, r.velocite, -1.f, -1.f, r.accord, 0}, fs);
+        if (synth.actif(r.pad / PADS_PAR_TRACK)) synth.noteOn(r.pad / PADS_PAR_TRACK, 60.f + r.accord, r.velocite * velTrack[r.pad / PADS_PAR_TRACK].load(), (int)(0.08f * fs));
+        else demarrerVoix({JOUER, r.pad, r.velocite, -1.f, -1.f, r.accord, 0}, fs);
         if (noteOn(r.pad)) relacheA[r.pad] = ticksAbs + std::max<int64_t>(1, g / 2);
         if (enregistre) {
             int32_t tk; int64_t tr;
@@ -569,6 +579,9 @@ void Moteur::avancerTick(float fs) {
     ++ticksAbs;
     for (int p = 0; p < NB_PADS; ++p)
         if (relacheA[p] >= 0 && ticksAbs >= relacheA[p]) { relacherPad(p, fs, relache(p)); relacheA[p] = -1; }
+    for (int i = 0; i < nbRelSynth;)
+        if (ticksAbs >= relSynth[i].tick) { synth.noteOff(relSynth[i].t, relSynth[i].note); relSynth[i] = relSynth[--nbRelSynth]; }
+        else ++i;
 }
 
 // Un tick de séquence vient d'être atteint.
@@ -606,7 +619,9 @@ void Moteur::tick(int64_t t, float fs) {
 
 void Moteur::jouerNote(const NoteSeq& n, float fs) {
     demarrerVoix({JOUER, n.pad, n.velocite, -1.f, -1.f, n.accord, 0}, fs);
-    if (noteOn(n.pad) && n.longueur > 0) relacheA[n.pad] = ticksAbs + n.longueur;
+    if (synth.actif(n.pad / PADS_PAR_TRACK)) {  // chaque note de synthé a son propre relâchement
+        if (nbRelSynth < 64) relSynth[nbRelSynth++] = {ticksAbs + (n.longueur > 0 ? n.longueur : PPQN / 4), n.pad / PADS_PAR_TRACK, 60.f + n.accord};
+    } else if (noteOn(n.pad) && n.longueur > 0) relacheA[n.pad] = ticksAbs + n.longueur;
 }
 
 // Position de lecture vue par la track du pad (sa propre boucle si elle a une longueur propre).
@@ -693,6 +708,12 @@ void Moteur::mixer(float* out, float* rev, float* del, int n, float fs) {
             v.pos += v.pas;
         }
         if (v.pad >= 0 && pic > picPad[v.pad].load(std::memory_order_relaxed)) picPad[v.pad].store(pic, std::memory_order_relaxed);
+    }
+    // Voix de synthé (tracks keygroup Plaits), dans le bus de leur track.
+    {
+        float* bus[NB_TRACKS];
+        for (int t = 0; t < NB_TRACKS; ++t) bus[t] = busTrack[t];
+        synth.rendre(bus, trackSonne, n, fs);
     }
     // Bus des tracks : inserts, puis volume, balance et envois de la track (après les inserts).
     for (int t = 0; t < NB_TRACKS; ++t) {

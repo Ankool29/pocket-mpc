@@ -1,0 +1,76 @@
+package com.ankool29.pocketmpc.modele
+
+/** Réglages du synthé Plaits des tracks keygroup (même ordre que ParamSynth côté C++). */
+object Synthe {
+    const val SOURCE = 0
+    const val MOTEUR = 1
+    const val HARMO = 2
+    const val TIMBRE = 3
+    const val MORPH = 4
+    const val DECLIN = 5
+    const val COULEUR = 6
+    const val MODE_ENV = 7
+    const val ATT = 8
+    const val DEC = 9
+    const val SUS = 10
+    const val REL = 11
+    const val VOLUME = 12
+    const val MONO = 13
+    const val TRANSPO = 14
+    const val AUX = 15
+    const val VEL_TIMBRE = 16
+    const val NB = 17
+    val DEFAUTS = listOf(1f, 8f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 1f, 0.005f, 0.3f, 0.7f, 0.3f, 0.8f, 0f, 0f, 0f, 0.3f)
+    val CLES = listOf("source", "moteur", "harmo", "timbre", "morph", "declin", "couleur", "modeEnv", "att", "dec", "sus", "rel", "volume", "mono", "transpo", "aux", "velTimbre")
+
+    /** Les 24 moteurs de Plaits : nom, rôle de Harmoniques / Timbre / Morph. */
+    val MOTEURS = listOf(
+        "VA + filtre" to "H : résonance · T : coupure · M : forme d'onde",
+        "Distorsion de phase" to "H : fréquence de distorsion · T : quantité · M : asymétrie",
+        "FM 6 op. · banque 1" to "H : patch (32) · T : brillance · M : enveloppe",
+        "FM 6 op. · banque 2" to "H : patch (32) · T : brillance · M : enveloppe",
+        "FM 6 op. · banque 3" to "H : patch (32) · T : brillance · M : enveloppe",
+        "Wave terrain" to "H : terrain · T : rayon du chemin · M : décalage",
+        "String machine" to "H : accord · T : chorus et filtre · M : registres",
+        "Chiptune" to "H : accord · T : arpège · M : largeur d'impulsion",
+        "Analogique virtuel" to "H : désaccord · T : forme carrée · M : dent de scie / triangle",
+        "Waveshaping" to "H : forme du shaper · T : repliement · M : asymétrie",
+        "FM 2 op." to "H : rapport de fréquences · T : indice de modulation · M : réinjection",
+        "Formants (granulaire)" to "H : rapport des formants · T : fréquence des formants · M : largeur",
+        "Additif" to "H : nombre de bosses · T : harmonique dominant · M : forme",
+        "Wavetable" to "H : banque · T : ligne · M : colonne",
+        "Accords" to "H : type d'accord · T : renversement · M : forme d'onde",
+        "Voix (parole)" to "H : type de synthèse · T : espèce (formants) · M : phonème / mot",
+        "Essaim" to "H : dispersion des hauteurs · T : densité · M : durée des grains",
+        "Bruit filtré" to "H : type de filtre · T : fréquence · M : résonance",
+        "Particules" to "H : dispersion · T : densité · M : filtre / réverbe",
+        "Corde inharmonique" to "H : inharmonicité · T : brillance de l'excitation · M : durée",
+        "Modal (résonateur)" to "H : matière · T : brillance de l'excitation · M : durée",
+        "Grosse caisse" to "H : attaque / saturation · T : brillance · M : durée",
+        "Caisse claire" to "H : timbre / bruit · T : modes · M : durée",
+        "Charleston" to "H : métal / bruit · T : filtre · M : durée",
+    )
+}
+
+/** Gammes pour jouer une track keygroup sur les 16 pads. */
+object Gammes {
+    val NOMS = listOf("Chromatique", "Majeure", "Mineure", "Dorien", "Phrygien", "Lydien", "Mixolydien", "Mineure harm.", "Penta majeure", "Penta mineure", "Blues")
+    private val INTERVALLES = listOf(
+        (0..11).toList(), listOf(0, 2, 4, 5, 7, 9, 11), listOf(0, 2, 3, 5, 7, 8, 10), listOf(0, 2, 3, 5, 7, 9, 10),
+        listOf(0, 1, 3, 5, 7, 8, 10), listOf(0, 2, 4, 6, 7, 9, 11), listOf(0, 2, 4, 5, 7, 9, 10), listOf(0, 2, 3, 5, 7, 8, 11),
+        listOf(0, 2, 4, 7, 9), listOf(0, 3, 5, 7, 10), listOf(0, 3, 5, 6, 7, 10),
+    )
+    val NOTES = listOf("Do", "Do#", "Ré", "Ré#", "Mi", "Fa", "Fa#", "Sol", "Sol#", "La", "La#", "Si")
+
+    /** Décalage en demi-tons (par rapport au Do 4) du pad [local] (0..15). */
+    fun accord(local: Int, octave: Int, gamme: Int, tonique: Int): Float {
+        val iv = INTERVALLES.getOrElse(gamme) { INTERVALLES[0] }
+        if (gamme == 0) return (local + 12 * octave + tonique).toFloat()
+        return (tonique + iv[local % iv.size] + 12 * (octave + local / iv.size)).toFloat()
+    }
+
+    fun nomNote(accord: Float): String {
+        val n = 60 + Math.round(accord)
+        return NOTES[Math.floorMod(n, 12)] + (Math.floorDiv(n, 12) - 1)
+    }
+}

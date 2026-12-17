@@ -14,7 +14,8 @@ import kotlin.math.roundToInt
 /**
  * Cible d'un encodeur de la page Mod.
  * type 0 : réglage de pad (a = pad global, b = paramètre) ; 1 : track (a = track, b = 0 volume, 1 balance, 2 envoi rév., 3 envoi dél.) ;
- * 2 : insert (a = track, b = emplacement, c = paramètre) ; 3 : général (a = 0 taille rév., 1 amorti, 2 retour délai, 3 volume général).
+ * 2 : insert (a = track, b = emplacement, c = paramètre) ; 3 : général (a = 0 taille rév., 1 amorti, 2 retour délai, 3 volume général) ;
+ * 4 : synthé Plaits d'une track keygroup (a = track, b = réglage Synthe).
  * [min] et [max] : part de la plage balayée (0..1), max < min inverse le sens.
  */
 data class Cible(val type: Int, val a: Int, val b: Int = 0, val c: Int = 0, val min: Float = 0f, val max: Float = 1f)
@@ -34,7 +35,14 @@ object Mod {
     const val NB_PAGES = 12
     val COULEURS = listOf(0xFF3FD4CC, 0xFFE0243F, 0xFF2FBF71, 0xFFE6D84A, 0xFF2F8FE0, 0xFFE0A020, 0xFFB05CE0, 0xFFF2F2F4)
     val CLICS = listOf("Rien", "Défaut", "Bascule", "Fin")
-    val TYPES = listOf("Pad", "Track", "Insert", "Général")
+    val TYPES = listOf("Pad", "Track", "Insert", "Général", "Synth")
+    /** Réglages du synthé pilotables : indice Synthe, nom, plage. */
+    val PARAMS_SYNTH = listOf(
+        Triple(Synthe.HARMO, "Harmoniques", 0f..1f), Triple(Synthe.TIMBRE, "Timbre", 0f..1f), Triple(Synthe.MORPH, "Morph", 0f..1f),
+        Triple(Synthe.DECLIN, "Déclin LPG", 0f..1f), Triple(Synthe.COULEUR, "Couleur LPG", 0f..1f), Triple(Synthe.ATT, "Attaque", 0.001f..3f),
+        Triple(Synthe.DEC, "Déclin", 0.01f..3f), Triple(Synthe.SUS, "Maintien", 0f..1f), Triple(Synthe.REL, "Relâchement", 0.005f..5f),
+        Triple(Synthe.VOLUME, "Volume", 0f..1f), Triple(Synthe.AUX, "OUT/AUX", 0f..1f), Triple(Synthe.MOTEUR, "Moteur", 0f..23f),
+    )
     /** Réglages de pad pilotables : paramètre, nom, plage. */
     val PARAMS_PAD = listOf(
         Triple(Moteur.VOLUME, "Volume", 0f..1f), Triple(Moteur.PAN, "Pan", -1f..1f), Triple(Moteur.ACCORD, "Accord", -24f..24f),
@@ -51,6 +59,7 @@ object Mod {
         0 -> PARAMS_PAD.firstOrNull { it.first == c.b }?.third ?: 0f..1f
         1 -> when (c.b) { 0 -> 0f..1.25f; 1 -> -1f..1f; else -> 0f..1f }
         2 -> 0f..1f
+        4 -> PARAMS_SYNTH.firstOrNull { it.first == c.b }?.third ?: 0f..1f
         else -> when (c.a) { 2 -> 0f..0.95f; 3 -> 0f..1f; else -> 0f..1f }
     }
 
@@ -72,6 +81,7 @@ object Mod {
     fun apprendre(projet: Projet, c: Cible) {
         val (page, i) = apprentissage ?: return
         if (c.type == 0 && PARAMS_PAD.none { it.first == c.b }) return
+        if (c.type == 4 && PARAMS_SYNTH.none { it.first == c.b }) return
         val e = projet.mod[page][i]
         apprentissage = null
         val existe = e.cibles.indexOfFirst { it.type == c.type && it.a == c.a && it.b == c.b && it.c == c.c }
@@ -88,6 +98,7 @@ object Mod {
         0 -> Moteur.lire(c.a, c.b)
         1 -> projet.tracks[c.a].let { when (c.b) { 0 -> it.volume; 1 -> it.pan; 2 -> it.envRev; else -> it.envDel } }
         2 -> projet.tracks[c.a].inserts[c.b].p[c.c]
+        4 -> projet.tracks[c.a].synth[c.b]
         else -> projet.fx[FX_GENERAL[c.a]]
     }
 
@@ -100,6 +111,7 @@ object Mod {
                 projet.appliquerMix()
             }
             2 -> { projet.tracks[c.a].inserts[c.b].p[c.c] = x; projet.appliquerInserts(c.a) }
+            4 -> { projet.tracks[c.a].synth[c.b] = if (c.b == Synthe.MOTEUR) Math.round(x).toFloat() else x; projet.appliquerSynth(c.a) }
             else -> projet.reglerFx(FX_GENERAL[c.a], x)
         }
     }
@@ -129,6 +141,7 @@ object Mod {
         0 -> "${Projet.nomPad(c.a)} ${PARAMS_PAD.firstOrNull { it.first == c.b }?.second ?: "?"}"
         1 -> "T${c.a + 1} ${PARAMS_TRACK[c.b]}"
         2 -> projet.tracks[c.a].inserts[c.b].let { ins -> "T${c.a + 1} ${Inserts.NOMS[ins.type].take(6)} ${Inserts.PARAMS[ins.type][c.c].ifBlank { "P${c.c + 1}" }}" }
+        4 -> "T${c.a + 1} ${PARAMS_SYNTH.firstOrNull { it.first == c.b }?.second ?: "?"}"
         else -> PARAMS_GENERAL[c.a]
     }
 
@@ -145,6 +158,11 @@ object Mod {
             else -> "${(x * 100).roundToInt()} %"
         }
         2 -> Inserts.texte(projet.tracks[c.a].inserts[c.b].type, c.c, x)
+        4 -> when (c.b) {
+            Synthe.MOTEUR -> Synthe.MOTEURS[Math.round(x).coerceIn(0, 23)].first
+            Synthe.ATT, Synthe.DEC, Synthe.REL -> "%.2f s".format(x)
+            else -> "${(x * 100).roundToInt()} %"
+        }
         else -> "${(x * 100).roundToInt()} %"
     }
 
