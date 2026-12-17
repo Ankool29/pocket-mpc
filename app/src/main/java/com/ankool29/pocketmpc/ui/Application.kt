@@ -1654,13 +1654,65 @@ private fun PageSynth(projet: Projet, etat: EtatUi) {
         Mod.apprendre(projet, Cible(4, t, k))
     }
     val s = tr.synth
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Choix("Plaits", s[Synthe.SOURCE] >= 0.5f, Modifier.weight(1f), taille = 14) { tr.synth[Synthe.SOURCE] = 1f; projet.appliquerSynth(t) }
-        Choix("Sample du pad A1", s[Synthe.SOURCE] < 0.5f, Modifier.weight(1.4f), taille = 14) { tr.synth[Synthe.SOURCE] = 0f; projet.appliquerSynth(t) }
+    val src = s[Synthe.SOURCE].roundToInt()
+    Titre("Moteur de son")
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        for (k in listOf(Synthe.SRC_PLAITS, Synthe.SRC_303, Synthe.SRC_RINGS, Synthe.SRC_SAMPLE)) {
+            Choix(Synthe.SOURCES[k], src == k, Modifier.weight(1f), taille = 13) {
+                if (k != src) {
+                    Synthe.preReglages(k).forEach { (i, v) -> tr.synth[i] = v }
+                    tr.synth[Synthe.SOURCE] = k.toFloat()
+                    projet.appliquerSynth(t)
+                }
+            }
+        }
     }
-    if (s[Synthe.SOURCE] < 0.5f) {
+    if (src == Synthe.SRC_SAMPLE) {
         Aide("La track joue le son du pad A1 en gamme sur les pads. Charge-le et règle-le dans Pad Edit (bouton ci-dessous).")
         Bouton("Ouvrir Pad Edit (pad A1)", Modifier.fillMaxWidth()) { etat.padLocal = 0; etat.banque = 0; etat.page = Page.PAD_EDIT }
+        return
+    }
+    if (src == Synthe.SRC_303) {
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0xFFB8B8B0)).padding(12.dp)) {
+            Text("TB-303", color = Color(0xFF1A1A1D), fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Text("Basse acide (Open303) · monophonique", color = Color(0xFF3A3A40), fontSize = 13.sp)
+        }
+        Reglage("Cutoff", s[Synthe.HARMO], 0f..1f, pourcent(s[Synthe.HARMO]), 0.35f) { regler(Synthe.HARMO, it) }
+        Reglage("Résonance", s[Synthe.TIMBRE], 0f..1f, pourcent(s[Synthe.TIMBRE]), 0.7f) { regler(Synthe.TIMBRE, it) }
+        Reglage("Env mod", s[Synthe.MORPH], 0f..1f, pourcent(s[Synthe.MORPH]), 0.6f) { regler(Synthe.MORPH, it) }
+        Reglage("Decay", s[Synthe.DECLIN], 0f..1f, "${(200 + 1800 * s[Synthe.DECLIN]).roundToInt()} ms", 0.25f) { regler(Synthe.DECLIN, it) }
+        Reglage("Accent", s[Synthe.COULEUR], 0f..1f, pourcent(s[Synthe.COULEUR]), 0.6f) { regler(Synthe.COULEUR, it) }
+        Reglage("Slide", s[Synthe.GLISSE], 0f..1f, "${(10 + 290 * s[Synthe.GLISSE]).roundToInt()} ms", 0.3f) { regler(Synthe.GLISSE, it) }
+        Reglage("Forme d'onde", s[Synthe.AUX], 0f..1f, if (s[Synthe.AUX] < 0.02f) "Dent de scie" else if (s[Synthe.AUX] > 0.98f) "Carré" else pourcent(s[Synthe.AUX]), 0f) { regler(Synthe.AUX, it) }
+        Reglage("Volume", s[Synthe.VOLUME], 0f..1f, pourcent(s[Synthe.VOLUME]), 0.8f) { regler(Synthe.VOLUME, it) }
+        Reglage("Transposition", s[Synthe.TRANSPO], -24f..24f, "%+d dt".format(s[Synthe.TRANSPO].roundToInt()), 0f, entier = true) { regler(Synthe.TRANSPO, it) }
+        Aide("Accent : frappe forte (vélocité 100 sur 127 ou plus, ou FULL LEVEL). Slide : joue une note en tenant la précédente ; en séquence, quand deux notes se chevauchent. Pour un motif acide, enregistre des notes un peu longues avec l'arpège ou la Grille.")
+        Bouton("Jouer aux pads", Modifier.fillMaxWidth().height(54.dp), couleur = Couleurs.RougeSombre) { etat.page = Page.PADS }
+        return
+    }
+    if (src == Synthe.SRC_RINGS) {
+        val mr = s[Synthe.MODELE_RINGS].roundToInt().coerceIn(0, 5)
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color.Black).padding(12.dp)) {
+            Text("RINGS · ${Synthe.MODELES_RINGS[mr].first}", color = Couleurs.Cyan, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Text(Synthe.MODELES_RINGS[mr].second, color = Couleurs.Texte2, fontSize = 13.sp)
+        }
+        for (ligne in (0 until 6).chunked(2)) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (i in ligne) Choix(Synthe.MODELES_RINGS[i].first, mr == i, Modifier.weight(1f), taille = 12) { regler(Synthe.MODELE_RINGS, i.toFloat()) }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("POLYPHONIE", color = Couleurs.Texte2, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            listOf("1", "2", "4").forEachIndexed { i, n -> Choix(n, s[Synthe.POLY_RINGS].roundToInt() == i, Modifier.weight(1f), taille = 13) { regler(Synthe.POLY_RINGS, i.toFloat()) } }
+        }
+        Reglage("Structure", s[Synthe.HARMO], 0f..1f, pourcent(s[Synthe.HARMO]), 0.3f) { regler(Synthe.HARMO, it) }
+        Reglage("Brillance", s[Synthe.TIMBRE], 0f..1f, pourcent(s[Synthe.TIMBRE]), 0.6f) { regler(Synthe.TIMBRE, it) }
+        Reglage("Amortissement", s[Synthe.MORPH], 0f..1f, pourcent(s[Synthe.MORPH]), 0.55f) { regler(Synthe.MORPH, it) }
+        Reglage("Position", s[Synthe.DECLIN], 0f..1f, pourcent(s[Synthe.DECLIN]), 0.3f) { regler(Synthe.DECLIN, it) }
+        Reglage("Largeur stéréo", s[Synthe.AUX], 0f..1f, pourcent(s[Synthe.AUX]), 0.6f) { regler(Synthe.AUX, it) }
+        Reglage("Vélocité → brillance", s[Synthe.VEL_TIMBRE], 0f..1f, pourcent(s[Synthe.VEL_TIMBRE]), 0.3f) { regler(Synthe.VEL_TIMBRE, it) }
+        Reglage("Volume", s[Synthe.VOLUME], 0f..1f, pourcent(s[Synthe.VOLUME]), 0.8f) { regler(Synthe.VOLUME, it) }
+        Reglage("Transposition", s[Synthe.TRANSPO], -24f..24f, "%+d dt".format(s[Synthe.TRANSPO].roundToInt()), 0f, entier = true) { regler(Synthe.TRANSPO, it) }
+        Aide("Chaque note pince le résonateur, qui sonne jusqu'à s'éteindre (l'amortissement règle la durée). Structure : rapport des harmoniques ou accord ; position : endroit où la corde est excitée. En polyphonie, les voix se répartissent à gauche et à droite.")
+        Bouton("Jouer aux pads", Modifier.fillMaxWidth().height(54.dp), couleur = Couleurs.RougeSombre) { etat.page = Page.PADS }
         return
     }
     val m = s[Synthe.MOTEUR].roundToInt().coerceIn(0, 23)

@@ -19,9 +19,34 @@ object Synthe {
     const val TRANSPO = 14
     const val AUX = 15
     const val VEL_TIMBRE = 16
-    const val NB = 17
-    val DEFAUTS = listOf(1f, 8f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 1f, 0.005f, 0.3f, 0.7f, 0.3f, 0.8f, 0f, 0f, 0f, 0.3f)
-    val CLES = listOf("source", "moteur", "harmo", "timbre", "morph", "declin", "couleur", "modeEnv", "att", "dec", "sus", "rel", "volume", "mono", "transpo", "aux", "velTimbre")
+    const val GLISSE = 17 // TB-303 : temps de slide
+    const val POLY_RINGS = 18 // Rings : 0 = 1 voix, 1 = 2, 2 = 4
+    const val MODELE_RINGS = 19
+    const val NB = 20
+    val DEFAUTS = listOf(1f, 8f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 1f, 0.005f, 0.3f, 0.7f, 0.3f, 0.8f, 0f, 0f, 0f, 0.3f, 0.3f, 2f, 0f)
+    val CLES = listOf("source", "moteur", "harmo", "timbre", "morph", "declin", "couleur", "modeEnv", "att", "dec", "sus", "rel", "volume", "mono", "transpo", "aux", "velTimbre", "glisse", "polyRings", "modeleRings")
+
+    // Sources : 0 sample du pad A1, 1 Plaits, 2 TB-303, 3 Rings
+    const val SRC_SAMPLE = 0
+    const val SRC_PLAITS = 1
+    const val SRC_303 = 2
+    const val SRC_RINGS = 3
+    val SOURCES = listOf("Sample", "Plaits", "TB-303", "Rings")
+
+    /** Réglages de départ quand on choisit un moteur (les boutons sont partagés entre moteurs). */
+    fun preReglages(source: Int): Map<Int, Float> = when (source) {
+        SRC_303 -> mapOf(HARMO to 0.35f, TIMBRE to 0.7f, MORPH to 0.6f, DECLIN to 0.25f, COULEUR to 0.6f, AUX to 0f, GLISSE to 0.3f, VOLUME to 0.8f)
+        SRC_RINGS -> mapOf(HARMO to 0.3f, TIMBRE to 0.6f, MORPH to 0.55f, DECLIN to 0.3f, AUX to 0.6f, VEL_TIMBRE to 0.3f, VOLUME to 0.8f)
+        else -> mapOf(HARMO to 0.5f, TIMBRE to 0.5f, MORPH to 0.5f, DECLIN to 0.5f, COULEUR to 0.5f, AUX to 0f, VOLUME to 0.8f)
+    }
+
+    /** Nom d'un réglage selon le moteur de la track. */
+    fun nomParam(source: Int, k: Int): String? = when (source) {
+        SRC_303 -> mapOf(HARMO to "Cutoff", TIMBRE to "Résonance", MORPH to "Env mod", DECLIN to "Decay", COULEUR to "Accent", AUX to "Forme d'onde", GLISSE to "Slide")[k]
+        SRC_RINGS -> mapOf(HARMO to "Structure", TIMBRE to "Brillance", MORPH to "Amortissement", DECLIN to "Position", AUX to "Largeur stéréo")[k]
+        else -> null
+    }
+    val MODELES_RINGS = listOf("Modal" to "Résonateur modal : cloches, bois, verre", "Cordes sympathiques" to "Cordes qui vibrent par sympathie", "Corde" to "Corde pincée modélisée", "Voix FM" to "Synthé FM à deux opérateurs", "Cordes sympa. (accord)" to "Cordes sympathiques accordées en accord", "Corde + réverbe" to "Corde avec réverbe intégrée")
 
     /** Les 24 moteurs de Plaits : nom, rôle de Harmoniques / Timbre / Morph. */
     val MOTEURS = listOf(

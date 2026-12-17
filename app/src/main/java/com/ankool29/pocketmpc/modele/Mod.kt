@@ -41,7 +41,7 @@ object Mod {
         Triple(Synthe.HARMO, "Harmoniques", 0f..1f), Triple(Synthe.TIMBRE, "Timbre", 0f..1f), Triple(Synthe.MORPH, "Morph", 0f..1f),
         Triple(Synthe.DECLIN, "Déclin LPG", 0f..1f), Triple(Synthe.COULEUR, "Couleur LPG", 0f..1f), Triple(Synthe.ATT, "Attaque", 0.001f..3f),
         Triple(Synthe.DEC, "Déclin", 0.01f..3f), Triple(Synthe.SUS, "Maintien", 0f..1f), Triple(Synthe.REL, "Relâchement", 0.005f..5f),
-        Triple(Synthe.VOLUME, "Volume", 0f..1f), Triple(Synthe.AUX, "OUT/AUX", 0f..1f), Triple(Synthe.MOTEUR, "Moteur", 0f..23f),
+        Triple(Synthe.VOLUME, "Volume", 0f..1f), Triple(Synthe.AUX, "OUT/AUX", 0f..1f), Triple(Synthe.MOTEUR, "Moteur", 0f..23f), Triple(Synthe.GLISSE, "Slide", 0f..1f),
     )
     /** Réglages de pad pilotables : paramètre, nom, plage. */
     val PARAMS_PAD = listOf(
@@ -141,7 +141,7 @@ object Mod {
         0 -> "${Projet.nomPad(c.a)} ${PARAMS_PAD.firstOrNull { it.first == c.b }?.second ?: "?"}"
         1 -> "T${c.a + 1} ${PARAMS_TRACK[c.b]}"
         2 -> projet.tracks[c.a].inserts[c.b].let { ins -> "T${c.a + 1} ${Inserts.NOMS[ins.type].take(6)} ${Inserts.PARAMS[ins.type][c.c].ifBlank { "P${c.c + 1}" }}" }
-        4 -> "T${c.a + 1} ${PARAMS_SYNTH.firstOrNull { it.first == c.b }?.second ?: "?"}"
+        4 -> "T${c.a + 1} ${Synthe.nomParam(Math.round(projet.tracks[c.a].synth[Synthe.SOURCE]), c.b) ?: PARAMS_SYNTH.firstOrNull { it.first == c.b }?.second ?: "?"}"
         else -> PARAMS_GENERAL[c.a]
     }
 

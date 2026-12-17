@@ -68,7 +68,7 @@ Tout nouvel écran suit ces règles.
 6. ~~FX par track~~ et ~~Pad Edit priorité 2~~ (faits).
 7. ~~Mod (E16)~~ (fait).
 8. ~~Sampler~~ (fait).
-9. ~~Keygroups~~ (fait) : synthé Plaits (24 moteurs, 8 voix), gammes, accords sur un pad, arpégiateur. Reste : autres moteurs (Rings, Clouds…).
+9. ~~Keygroups~~ (fait) : synthé Plaits (24 moteurs, 8 voix), gammes, accords sur un pad, arpégiateur, moteurs TB-303 (Open303) et Rings. Reste : Clouds en effet, Elements.
 10. Kits **.xpm**.
 
 ## Bonus (si l'envie vient)
