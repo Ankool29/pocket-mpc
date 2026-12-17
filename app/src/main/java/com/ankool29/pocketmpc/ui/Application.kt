@@ -37,6 +37,10 @@ import com.ankool29.pocketmpc.modele.Synthe
 import com.ankool29.pocketmpc.modele.Gammes
 import android.app.Activity
 import com.ankool29.pocketmpc.modele.Projets
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.rememberDrawerState
 import android.view.HapticFeedbackConstants
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -143,6 +147,7 @@ class EtatUi {
     var ongletMixer by mutableIntStateOf(0)
     var ongletFx by mutableIntStateOf(0)
     var pageMod by mutableIntStateOf(0)
+    var menuOuvert by mutableStateOf(false)
     var etapeSong by mutableIntStateOf(0)
     var muteSolo by mutableStateOf(false) // la grille Mute met en solo au lieu de couper
     var muteSync by mutableStateOf(false) // changements à la mesure suivante
@@ -198,6 +203,18 @@ fun Application(projet: Projet) {
         Mod.surAppris = { Toast.makeText(ctxLearn, it, Toast.LENGTH_LONG).show() }
         onDispose { Mod.surAppris = null }
     }
+    val tiroir = rememberDrawerState(DrawerValue.Closed)
+    val scopeTiroir = rememberCoroutineScope()
+    LaunchedEffect(etat.menuOuvert) { if (etat.menuOuvert) tiroir.open() }
+    LaunchedEffect(tiroir.currentValue) { if (tiroir.currentValue == DrawerValue.Closed) etat.menuOuvert = false }
+    BackHandler(enabled = tiroir.isOpen) { scopeTiroir.launch { tiroir.close() } }
+    ModalNavigationDrawer(
+        drawerState = tiroir,
+        gesturesEnabled = tiroir.isOpen, // fermeture au glisser ; l'ouverture passe par le bord gauche ou ☰
+        scrimColor = Color.Black.copy(alpha = 0.55f),
+        drawerContent = { MenuLateral(projet, etat) { page -> etat.page = page; scopeTiroir.launch { tiroir.close() } } },
+    ) {
+    Box(Modifier.fillMaxSize()) {
     Column(
         Modifier.fillMaxSize().background(Couleurs.Fond).systemBarsPadding().padding(horizontal = 10.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -216,6 +233,61 @@ fun Application(projet: Projet) {
             Page.PADS -> PagePads(projet, etat)
             Page.GRILLE -> PageGrille(projet, etat)
             else -> PageSecondaire(projet, etat, bibliotheque)
+        }
+    }
+    // Bande invisible au bord gauche : glisser vers la droite ouvre le menu
+    Box(
+        Modifier.align(Alignment.CenterStart).fillMaxHeight(0.8f).width(18.dp).pointerInput(Unit) {
+            var total = 0f
+            detectHorizontalDragGestures(onDragStart = { total = 0f }, onDragEnd = { total = 0f }) { c, dx ->
+                total += dx
+                if (total > 40.dp.toPx()) { c.consume(); total = -10000f; etat.menuOuvert = true }
+            }
+        },
+    )
+    }
+    }
+}
+
+/** Menu latéral façon MPC : les écrans moins utilisés en jouant. */
+@Composable
+private fun MenuLateral(projet: Projet, etat: EtatUi, aller: (Page) -> Unit) {
+    ModalDrawerSheet(drawerContainerColor = Color(0xFF141416), drawerShape = RoundedCornerShape(topEnd = 16.dp, bottomEnd = 16.dp), modifier = Modifier.width(270.dp)) {
+        Column(Modifier.fillMaxHeight().verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Couleurs.Entete).padding(12.dp)) {
+                Text("POCKET MPC", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Text(projet.nom, color = Color.White.copy(alpha = 0.8f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            @Composable
+            fun Entree(icone: String, nom: String, detail: String, page: Page) {
+                val ici = etat.page == page
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(if (ici) Couleurs.RougeSombre else Color.Transparent)
+                        .clickable { aller(page) }.padding(horizontal = 10.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Box(Modifier.size(38.dp).clip(RoundedCornerShape(8.dp)).background(Couleurs.Pad), contentAlignment = Alignment.Center) {
+                        Text(icone, color = Couleurs.Cyan, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Column {
+                        Text(nom, color = Couleurs.Texte, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                        Text(detail, color = Couleurs.Texte2, fontSize = 12.sp, maxLines = 1)
+                    }
+                }
+            }
+            Entree("⌂", "Principal", "Séquence, track, transport", Page.PRINCIPALE)
+            Titre("Écrans")
+            Entree("≡", "Mixer", "Les 8 tracks côte à côte", Page.MIXER)
+            Entree("▤", "Song", "Séquences et Song", Page.SEQUENCES)
+            Entree("◎", "Mod", "16 encodeurs façon E16", Page.MOD)
+            Entree("✎", "Édit track", "Nom et type de la track", Page.EDIT)
+            Entree("▦", "Grille", "Éditeur de notes", Page.GRILLE)
+            Entree("♩", "Tempo", "BPM, swing, métronome", Page.TEMPO)
+            Titre("Sons")
+            Entree("⌕", "Browser", "Charger un son dans le pad", Page.BROWSER)
+            Entree("●", "Sampler", "Enregistrer au micro ou en USB", Page.SAMPLER)
+            Titre("Fichiers")
+            Entree("☰", "Projets", "Nouveau, ouvrir, enregistrer", Page.PROJETS)
         }
     }
 }
@@ -300,11 +372,11 @@ private fun ColumnScope.PagePrincipale(projet: Projet, etat: EtatUi) {
                 Choix("SOLO", track.solo, Modifier.weight(1f).fillMaxHeight(), couleur = Color(0xFF2F8FE0), taille = 14) { track.solo = !track.solo; projet.appliquerMix() }
                 Choix("REC", track.arme, Modifier.weight(1f).fillMaxHeight(), taille = 14) { track.arme = !track.arme }
             }
-            val boutons = listOf("PADS" to Page.PADS, "MUTE" to Page.MUTE, "MIXER" to Page.MIXER, (if (projet.tracks[projet.trackActive].type == 1) "SYNTH" to Page.SYNTH else "PAD EDIT" to Page.PAD_EDIT), "PAD MIX" to Page.PAD_MIX, "MOD" to Page.MOD, "FX" to Page.FX, "ÉDIT" to Page.EDIT, "SONG" to Page.SEQUENCES)
+            val boutons = listOf("PADS" to Page.PADS, "MUTE" to Page.MUTE, "FX" to Page.FX, (if (projet.tracks[projet.trackActive].type == 1) "SYNTH" to Page.SYNTH else "PAD EDIT" to Page.PAD_EDIT), "PAD MIX" to Page.PAD_MIX)
             for (ligne in boutons.chunked(3)) {
                 Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for ((nom, page) in ligne) {
-                        Bouton(nom, Modifier.weight(1f).fillMaxHeight(), couleur = if (page == Page.PADS) Couleurs.RougeSombre else Couleurs.Pad, taille = 13) { etat.page = page }
+                        Bouton(nom, Modifier.weight(1f).fillMaxHeight(), couleur = if (page == Page.PADS) Couleurs.RougeSombre else Couleurs.Pad, taille = 15) { etat.page = page }
                     }
                 }
             }
@@ -327,7 +399,7 @@ private fun BarreHaut(projet: Projet, etat: EtatUi) {
         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Couleurs.Panneau).padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Box(Modifier.size(40.dp).clip(RoundedCornerShape(8.dp)).background(Couleurs.Pad).clickable { etat.page = Page.PROJETS }, contentAlignment = Alignment.Center) {
+        Box(Modifier.size(40.dp).clip(RoundedCornerShape(8.dp)).background(Couleurs.Pad).clickable { etat.menuOuvert = true }, contentAlignment = Alignment.Center) {
             Text("☰", color = Couleurs.Texte, fontSize = 20.sp)
         }
         Column {
