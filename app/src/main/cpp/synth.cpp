@@ -42,7 +42,9 @@ int Synth::voixActives() const {
 void Synth::noteOn(int t, float note, float vel, int dureeImages) {
     if (!actif(t)) return;
     VoixSynth* v = nullptr;
-    if (p[t][S_MONO].load() >= 0.5f)  // mono : toujours la même voix pour la track
+    for (int i = 0; i < NB_VOIX_SYNTH && !v; ++i)  // même note déjà en cours : on la relance au lieu d'empiler une voix identique
+        if (voix[i].active && voix[i].track == t && std::fabs(voix[i].note - note) < 0.01f) v = &voix[i];
+    if (!v && p[t][S_MONO].load() >= 0.5f)  // mono : toujours la même voix pour la track
         for (int i = 0; i < NB_VOIX_SYNTH && !v; ++i)
             if (voix[i].active && voix[i].track == t) v = &voix[i];
     for (int i = 0; i < NB_VOIX_SYNTH && !v; ++i)
@@ -102,7 +104,8 @@ void Synth::rendre(float* const* bus, bool* sonne, int n, float fs) {
         plaits::Modulations m{};
         m.trigger_patched = true;
         m.level_patched = adsr;
-        const float gain = P(S_VOLUME) * (0.35f + 0.65f * v.vel) / 32768.f, aux = std::clamp(P(S_AUX), 0.f, 1.f);
+        // Plaits sort un signal très chaud (prévu pour ±8 V) : -9 dB de marge pour que plusieurs voix ne saturent pas
+        const float gain = 0.35f * P(S_VOLUME) * (0.35f + 0.65f * v.vel) / 32768.f, aux = std::clamp(P(S_AUX), 0.f, 1.f);
         float* b = bus[t];
         float pic = 0.f;
         for (int pos = 0; pos < n; pos += (int)plaits::kMaxBlockSize) {
