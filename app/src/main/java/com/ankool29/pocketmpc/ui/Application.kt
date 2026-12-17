@@ -1379,7 +1379,7 @@ private fun PageSequenceurOxi(projet: Projet, etat: EtatUi) {
     if (o.fenetre != 0) {
         Dialog(onDismissRequest = { o.fenetre = 0; o.choisi = null }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
             Column(
-                Modifier.width(380.dp).heightIn(max = 340.dp).clip(RoundedCornerShape(14.dp)).background(Color(0xFF1C1D21)).border(1.dp, Color(0xFF45464C), RoundedCornerShape(14.dp))
+                Modifier.width(600.dp).heightIn(max = 360.dp).clip(RoundedCornerShape(14.dp)).background(Color(0xFF1C1D21)).border(1.dp, Color(0xFF45464C), RoundedCornerShape(14.dp))
                     .verticalScroll(rememberScrollState()).padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
