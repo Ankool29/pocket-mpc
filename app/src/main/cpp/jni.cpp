@@ -33,7 +33,9 @@ public:
             ->setErrorCallback(this);
         std::shared_ptr<oboe::AudioStream> s;
         if (b.openStream(s) != oboe::Result::OK) return false;
-        s->setBufferSizeInFrames(s->getFramesPerBurst() * 2);
+        // Tampon minimal (1 rafale), agrandi seulement si le son craque (LatencyTuner d'Oboe)
+        s->setBufferSizeInFrames(s->getFramesPerBurst());
+        reglage = std::make_unique<oboe::LatencyTuner>(*s);
         if (s->requestStart() != oboe::Result::OK) {
             s->close();
             return false;
@@ -47,6 +49,7 @@ public:
         if (flux) {
             flux->stop();
             flux->close();
+            reglage.reset();
             flux.reset();
         }
     }
@@ -60,6 +63,7 @@ public:
 
     oboe::DataCallbackResult onAudioReady(oboe::AudioStream* s, void* donnees, int32_t n) override {
         gMoteur.rendre(static_cast<float*>(donnees), n, (float)s->getSampleRate());
+        if (reglage) reglage->tune();
         return oboe::DataCallbackResult::Continue;
     }
 
@@ -68,6 +72,7 @@ public:
         if (r != oboe::Result::ErrorDisconnected) return;
         {
             std::lock_guard<std::mutex> l(verrou);
+            reglage.reset();
             flux.reset();
         }
         ouvrir();
@@ -76,6 +81,7 @@ public:
 private:
     std::mutex verrou;
     std::shared_ptr<oboe::AudioStream> flux;
+    std::unique_ptr<oboe::LatencyTuner> reglage;
 };
 
 Sortie gSortie;

@@ -1,6 +1,7 @@
 package com.ankool29.pocketmpc
 
 import android.os.Bundle
+import android.view.MotionEvent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -34,6 +35,12 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         Moteur.demarrer()
+    }
+
+    /** Pas d'attente de l'image suivante pour les doigts posés : les pads partent tout de suite. */
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN || ev.actionMasked == MotionEvent.ACTION_POINTER_DOWN) window.decorView.requestUnbufferedDispatch(ev)
+        return super.dispatchTouchEvent(ev)
     }
 
     override fun onStop() {
