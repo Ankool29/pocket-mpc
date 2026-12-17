@@ -111,6 +111,8 @@ object Moteur {
     external fun reglerInsert(track: Int, slot: Int, type: Int, p0: Float, p1: Float, p2: Float, p3: Float)
     /** Relâche une note précise (synthé keygroup). */
     external fun relacherAccord(pad: Int, accord: Float)
+    /** Vide tous les pads et remet leurs réglages par défaut (changement de projet). */
+    external fun toutVider()
     /** Réglage [k] (voir Synthe) du synthé Plaits de la track. */
     external fun reglerSynth(track: Int, k: Int, v: Float)
     external fun reglerTrackMix(track: Int, pan: Float, rev: Float, del: Float)

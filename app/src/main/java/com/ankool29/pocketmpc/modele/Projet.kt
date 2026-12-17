@@ -118,8 +118,10 @@ class Projet(private val ctx: Context) {
     @Volatile var pret = false
         private set
 
-    private val dossierSons = File(ctx.filesDir, "sons").apply { mkdirs() }
-    private val fichier = File(ctx.filesDir, "projet.json")
+    /** Nom du projet ouvert (son dossier dans la bibliothèque). */
+    val nom: String = Projets.courant(ctx)
+    private val dossierSons = File(Projets.dossier(ctx, nom), "sons").apply { mkdirs() }
+    private val fichier = File(Projets.dossier(ctx, nom), "projet.json")
 
     companion object {
         const val NB_TRACKS = 8
@@ -449,6 +451,8 @@ class Projet(private val ctx: Context) {
     // ---------- Ouverture et sons ----------
 
     suspend fun ouvrir() = withContext(Dispatchers.IO) {
+        // Le moteur garde les sons du projet précédent : on repart de zéro
+        Moteur.toutVider()
         try {
             if (fichier.exists()) restaurer(JSONObject(fichier.readText())) else kitUsine()
         } catch (e: Exception) {
@@ -573,8 +577,11 @@ class Projet(private val ctx: Context) {
 
     // ---------- Sauvegarde ----------
 
+    /** Vrai après un changement de projet : plus aucune écriture dans ce dossier. */
+    @Volatile var gele = false
+
     fun enregistrer() {
-        if (!pret) return
+        if (!pret || gele) return
         val tab = JSONArray()
         for (p in 0 until NB_PADS) {
             val o = JSONObject().put("nom", pads[p].nom).put("source", pads[p].source ?: JSONObject.NULL)

@@ -111,6 +111,20 @@ void Moteur::ecouter(std::shared_ptr<Echantillon> e) {
     if (ancien) retirer(std::move(ancien));
 }
 
+void Moteur::toutVider() {
+    std::lock_guard<std::mutex> l(verrou);
+    file.pousser({VIDER_TOUT, -1, 0.f, -1.f, -1.f});  // une seule commande : toutes les voix s'arrêtent net
+    for (int p = 0; p < NB_PADS; ++p) {
+        actifs[p].store(nullptr, std::memory_order_release);
+        if (proprietaires[p]) retirer(std::move(proprietaires[p]));
+        for (int c = 0; c < NB_COUCHES; ++c) {
+            couches[p][c].store(nullptr, std::memory_order_release);
+            if (proprioCouches[p][c]) retirer(std::move(proprioCouches[p][c]));
+        }
+        for (int k = 0; k < NB_PARAMS; ++k) params[p][k].store(valeurParDefaut(k));
+    }
+}
+
 void Moteur::definir(int pad, std::shared_ptr<Echantillon> e) {
     if (!valide(pad)) return;
     std::lock_guard<std::mutex> l(verrou);
@@ -482,6 +496,12 @@ void Moteur::traiterEvenements(float fs) {
                     positionPourPad(e.pad, tk, tr);
                     frappes.pousser({tk, e.pad, -1.f, tr, std::isnan(e.accord) ? 0.f : e.accord, 0, seqActive});
                 }
+                break;
+            case VIDER_TOUT:
+                for (auto& v : voix) v.active = false;
+                synth.toutRelacher();
+                nbRelSynth = 0;
+                lecture = false;
                 break;
             case COUPER_PAD:  // le son va être libéré : coupure immédiate
                 for (auto& v : voix)

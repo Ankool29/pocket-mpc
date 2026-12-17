@@ -67,7 +67,7 @@ enum Param { DEBUT = 0, FIN, VOLUME, PAN, ACCORD, MODE, FILTRE, RESO, ENV_REV, E
              NB_PARAMS = COUCHE_BASE + 12 };
 constexpr int NB_COUCHES = 3;  // couches en plus du son du pad
 enum ParamFx { REV_TAILLE = 0, REV_AMORTI, DEL_TICKS, DEL_RETOUR, VOLUME_GENERAL, NB_FX };
-enum TypeEvt { JOUER = 0, RELACHER, COUPER_PAD, TOUT_COUPER, DEMARRER, ARRETER, REPEAT_DEBUT, REPEAT_FIN, ECOUTER };
+enum TypeEvt { JOUER = 0, RELACHER, COUPER_PAD, TOUT_COUPER, DEMARRER, ARRETER, REPEAT_DEBUT, REPEAT_FIN, ECOUTER, VIDER_TOUT };
 
 struct Evenement {
     int type;
@@ -182,7 +182,8 @@ public:
     void definirCouche(int pad, int c, std::shared_ptr<Echantillon> e);  // couche 0..2 en plus du son du pad
     void reglerSynth(int t, int k, float v) { if (t >= 0 && t < NB_TRACKS && k >= 0 && k < NB_PARAMS_SYNTH) synth.p[t][k].store(v); }
     Synth synth;
-    void ecouter(std::shared_ptr<Echantillon> e);           // pré-écoute du Browser (nullptr = arrêter)
+    void ecouter(std::shared_ptr<Echantillon> e);
+    void toutVider();  // nouveau projet : plus aucun son, réglages des pads par défaut           // pré-écoute du Browser (nullptr = arrêter)
     void copier(int src, int dst, float debut, float fin);  // partage le son (chop)
     void regler(int pad, int param, float valeur);
     float lire(int pad, int param) const;

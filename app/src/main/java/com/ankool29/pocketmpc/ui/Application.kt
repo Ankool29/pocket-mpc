@@ -35,6 +35,8 @@ import com.ankool29.pocketmpc.audio.Enregistreur
 import com.ankool29.pocketmpc.audio.Traitement
 import com.ankool29.pocketmpc.modele.Synthe
 import com.ankool29.pocketmpc.modele.Gammes
+import android.app.Activity
+import com.ankool29.pocketmpc.modele.Projets
 import android.view.HapticFeedbackConstants
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -114,7 +116,7 @@ import kotlin.math.roundToInt
 /** Pages de l'application. */
 enum class Page(val titre: String) {
     PRINCIPALE(""), PADS("Pads"), TEMPO("Tempo"), PAD_EDIT("Pad Edit"), CHOP("Chop"),
-    PAD_MIX("Pad Mix"), MOD("Mod"), FX("FX"), EDIT("Édit"), BROWSER("Browser"), MUTE("Mute"), SEQUENCES("Séquences"), GRILLE("Grille"), MIXER("Mixer"), SAMPLER("Sampler"), SYNTH("Synth"),
+    PAD_MIX("Pad Mix"), MOD("Mod"), FX("FX"), EDIT("Édit"), BROWSER("Browser"), MUTE("Mute"), SEQUENCES("Séquences"), GRILLE("Grille"), MIXER("Mixer"), SAMPLER("Sampler"), SYNTH("Synth"), PROJETS("Projets"),
 }
 
 class EtatUi {
@@ -325,6 +327,9 @@ private fun BarreHaut(projet: Projet, etat: EtatUi) {
         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Couleurs.Panneau).padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        Box(Modifier.size(40.dp).clip(RoundedCornerShape(8.dp)).background(Couleurs.Pad).clickable { etat.page = Page.PROJETS }, contentAlignment = Alignment.Center) {
+            Text("☰", color = Couleurs.Texte, fontSize = 20.sp)
+        }
         Column {
             Text(
                 when {
@@ -893,6 +898,7 @@ private fun ColumnScope.PageSecondaire(projet: Projet, etat: EtatUi, bib: Biblio
                 Page.BROWSER -> PageBrowser(projet, etat, bib)
                 Page.SAMPLER -> PageSampler(projet, etat)
                 Page.SYNTH -> PageSynth(projet, etat)
+                Page.PROJETS -> PageProjets(projet)
                 Page.MUTE -> PageMute(projet, etat)
                 Page.SEQUENCES -> PageSequences(projet, etat)
                 Page.MIXER -> PageMixer(projet, etat)
@@ -1375,6 +1381,142 @@ private fun CaseMute(
                     Box(Modifier.fillMaxWidth(niveau.coerceIn(0f, 1f)).fillMaxHeight().background(Couleurs.Vert))
                 }
             }
+        }
+    }
+}
+
+// ---------- Projets ----------
+
+@Composable
+private fun PageProjets(projet: Projet) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var liste by remember { mutableStateOf(Projets.liste(ctx)) }
+    var dialogue by remember { mutableStateOf<Pair<String, String>?>(null) } // (action, projet visé)
+    var menu by remember { mutableStateOf<String?>(null) }
+    var aExporter by remember { mutableStateOf<String?>(null) }
+    var occupe by remember { mutableStateOf(false) }
+    fun rafraichir() { liste = Projets.liste(ctx) }
+    fun message(t: String) = Toast.makeText(ctx, t, Toast.LENGTH_SHORT).show()
+    /** Change de projet : l'actuel est enregistré, l'app se relance sur l'autre. */
+    fun basculer(nom: String) {
+        projet.enregistrer()
+        projet.gele = true
+        Projets.definirCourant(ctx, nom)
+        (ctx as? Activity)?.recreate()
+    }
+    val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        val nom = aExporter ?: return@rememberLauncherForActivityResult
+        if (uri != null) {
+            occupe = true
+            scope.launch {
+                projet.enregistrer()
+                val r = withContext(Dispatchers.IO) { runCatching { Projets.exporter(ctx, nom, uri) } }
+                occupe = false
+                message(r.fold({ "« $nom » exporté" }, { "Export impossible : ${it.message}" }))
+            }
+        }
+    }
+    val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            occupe = true
+            scope.launch {
+                val base = runCatching {
+                    ctx.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+                }.getOrNull()?.substringBeforeLast('.') ?: "Importé"
+                val r = withContext(Dispatchers.IO) { runCatching { Projets.importer(ctx, uri, base) } }
+                occupe = false
+                r.fold({ rafraichir(); message("Projet « $it » importé") }, { message("Import impossible : ${it.message}") })
+            }
+        }
+    }
+
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color.Black).padding(12.dp)) {
+        Text("PROJET OUVERT", color = Couleurs.Texte2, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        Text(projet.nom, color = Couleurs.Cyan, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text("Enregistré tout seul en quittant l'app et en changeant de projet.", color = Couleurs.Texte2, fontSize = 12.sp)
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Bouton("Enregistrer", Modifier.weight(1f), couleur = Couleurs.RougeSombre) { projet.enregistrer(); rafraichir(); message("« ${projet.nom} » enregistré") }
+        Bouton("Enregistrer sous…", Modifier.weight(1.2f)) { dialogue = "sous" to projet.nom }
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Bouton("+ Nouveau projet", Modifier.weight(1.2f), couleur = Couleurs.RougeSombre) { dialogue = "nouveau" to "" }
+        Bouton("Importer (.zip)", Modifier.weight(1f), active = !occupe) { importer.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) }
+    }
+    if (occupe) Aide("Patiente…")
+    Titre("Projets (${liste.size})")
+    for (p in liste) {
+        val ouvert = p.nom == projet.nom
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(if (ouvert) Couleurs.RougeSombre else Couleurs.Pad)
+                .clickable { menu = if (menu == p.nom) null else p.nom }.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(p.nom + if (ouvert) "  (ouvert)" else "", color = Couleurs.Texte, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        java.text.SimpleDateFormat("d MMM yyyy · HH:mm", java.util.Locale.FRANCE).format(java.util.Date(p.date)) + " · " + "%.1f Mo".format(p.octets / 1e6),
+                        color = Couleurs.Texte2, fontSize = 12.sp,
+                    )
+                }
+                Text(if (menu == p.nom) "▲" else "▼", color = Couleurs.Texte2, fontSize = 14.sp)
+            }
+            if (menu == p.nom) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (!ouvert) Bouton("Ouvrir", Modifier.weight(1f), couleur = Couleurs.Rouge, taille = 13) { basculer(p.nom) }
+                    Bouton("Renommer", Modifier.weight(1f), taille = 13) { dialogue = "renommer" to p.nom }
+                    Bouton("Dupliquer", Modifier.weight(1f), taille = 13) { if (ouvert) projet.enregistrer(); Projets.dupliquer(ctx, p.nom, p.nom + " copie"); rafraichir() }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Bouton("Exporter (.zip)", Modifier.weight(1f), taille = 13, active = !occupe) { aExporter = p.nom; exporter.launch("${p.nom}.zip") }
+                    if (!ouvert) Bouton("Supprimer", Modifier.weight(1f), couleur = Couleurs.PadVide, taille = 13) { dialogue = "supprimer" to p.nom }
+                }
+            }
+        }
+    }
+    Aide("Les projets sont dans le stockage de l'app : ils disparaissent si tu la désinstalles. « Exporter » crée un .zip (projet + sons) dans le téléphone ou sur Drive, pour garder une copie ou le passer à un autre téléphone ; « Importer » le reprend.")
+
+    dialogue?.let { (action, cible) ->
+        if (action == "supprimer") {
+            AlertDialog(
+                onDismissRequest = { dialogue = null }, containerColor = Couleurs.Panneau,
+                title = { Text("Supprimer « $cible » ?", color = Couleurs.Texte) },
+                text = { Text("Le projet et ses sons seront effacés définitivement.", color = Couleurs.Texte2) },
+                confirmButton = { TextButton(onClick = { Projets.supprimer(ctx, cible); dialogue = null; menu = null; rafraichir() }) { Text("Supprimer") } },
+                dismissButton = { TextButton(onClick = { dialogue = null }) { Text("Annuler") } },
+            )
+        } else {
+            var nom by remember(action, cible) { mutableStateOf(when (action) { "sous" -> "$cible copie"; "renommer" -> cible; else -> Projets.nomLibre(ctx, "Projet ${liste.size + 1}") }) }
+            AlertDialog(
+                onDismissRequest = { dialogue = null }, containerColor = Couleurs.Panneau,
+                title = { Text(when (action) { "sous" -> "Enregistrer sous"; "renommer" -> "Renommer"; else -> "Nouveau projet" }, color = Couleurs.Texte) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(value = nom, onValueChange = { nom = it }, singleLine = true, label = { Text("Nom du projet") })
+                        if (action == "nouveau") Aide("Le projet ouvert est enregistré, puis un projet vide s'ouvre (avec le kit d'usine sur la track 1).")
+                        if (action == "sous") Aide("Une copie du projet est enregistrée sous ce nom, et c'est elle qui reste ouverte.")
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        dialogue = null
+                        when (action) {
+                            "nouveau" -> basculer(Projets.nouveau(ctx, nom))
+                            "sous" -> { projet.enregistrer(); basculer(Projets.dupliquer(ctx, projet.nom, nom)) }
+                            else -> {
+                                if (cible == projet.nom) {
+                                    projet.enregistrer()
+                                    projet.gele = true // l'ancien dossier va changer de nom
+                                    basculer(Projets.renommer(ctx, cible, nom))
+                                } else { Projets.renommer(ctx, cible, nom); rafraichir() }
+                            }
+                        }
+                    }) { Text("OK") }
+                },
+                dismissButton = { TextButton(onClick = { dialogue = null }) { Text("Annuler") } },
+            )
         }
     }
 }
