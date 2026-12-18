@@ -291,7 +291,7 @@ private:
     std::atomic<const Echantillon*> actifEcoute{nullptr};
     std::vector<Retraite> retraites;
     std::mutex verrou;
-    FileSPSC<Evenement, 1024> file;
+    FileSPSC<Evenement, 4096> file;
     FileSPSC<Frappe, 1024> frappes;
     std::atomic<uint64_t> compteur{0};
     std::atomic<bool> enregistrement{false}, modeSong{false};

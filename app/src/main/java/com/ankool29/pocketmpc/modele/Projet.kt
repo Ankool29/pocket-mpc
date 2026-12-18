@@ -469,11 +469,7 @@ class Projet(private val ctx: Context) {
     suspend fun ouvrir() = withContext(Dispatchers.IO) {
         // Le moteur garde les sons du projet précédent : on repart de zéro
         Moteur.toutVider()
-        try {
-            if (fichier.exists()) restaurer(JSONObject(fichier.readText())) else kitUsine()
-        } catch (e: Exception) {
-            kitUsine()
-        }
+        chargerSansPerte()
         if (!tracks[trackActive].active) trackActive = tracksActives.firstOrNull() ?: 0.also { tracks[0].active = true }
         pret = true
         version++
@@ -596,8 +592,31 @@ class Projet(private val ctx: Context) {
     /** Vrai après un changement de projet : plus aucune écriture dans ce dossier. */
     @Volatile var gele = false
 
-    fun enregistrer() {
-        if (!pret || gele) return
+    /** Vrai si le projet a été lu sans erreur : sinon on ne supprime aucun son du dossier. */
+    private var chargeOk = true
+    private var dernierEcrit: String? = null
+    private val secours get() = File(fichier.path + ".bak")
+
+    /** Lecture du projet : en cas de fichier abîmé, on essaie la copie de secours, et on garde le fichier abîmé de côté. */
+    private fun chargerSansPerte() {
+        chargeOk = true
+        for (f in listOf(fichier, secours)) {
+            if (!f.exists()) continue
+            try {
+                restaurer(JSONObject(f.readText()))
+                if (f != fichier) chargeOk = false // repris depuis la copie de secours
+                return
+            } catch (e: Exception) {
+                chargeOk = false
+            }
+        }
+        if (!chargeOk && fichier.exists()) runCatching { fichier.copyTo(File(fichier.parentFile, "projet-illisible-${System.currentTimeMillis()}.json"), true) }
+        kitUsine()
+    }
+
+    /** Photo du projet (à prendre sur le fil d'interface) : le texte JSON et les sons utilisés. */
+    private fun instantane(): Pair<String, Set<String>>? {
+        if (!pret || gele) return null
         val tab = JSONArray()
         for (p in 0 until NB_PADS) {
             val o = JSONObject().put("nom", pads[p].nom).put("source", pads[p].source ?: JSONObject.NULL)
@@ -613,17 +632,38 @@ class Projet(private val ctx: Context) {
         for ((s, r) in song) so.put(JSONArray().put(s).put(r))
         val effets = JSONObject()
         FX_CLES.forEachIndexed { k, cle -> effets.put(cle, fx[k].toDouble()) }
-        fichier.writeText(
-            JSONObject().put("version", 3).put("pads", tab).put("sequences", seqs)
+        val texte = JSONObject().put("version", 3).put("pads", tab).put("sequences", seqs)
                 .put("seqCourante", seqCourante).put("trackActive", trackActive).put("tracks", JSONArray().also { a ->
                     for (t in tracks) a.put(JSONObject().put("nom", t.nom).put("type", t.type).put("volume", t.volume.toDouble()).put("mute", t.mute).put("solo", t.solo).put("arme", t.arme).put("velocite", t.velocite.toDouble()).put("active", t.active).put("pan", t.pan.toDouble()).put("envRev", t.envRev.toDouble()).put("envDel", t.envDel.toDouble()).put("synth", JSONObject().also { so -> Synthe.CLES.forEachIndexed { k, c -> so.put(c, t.synth[k].toDouble()) } }).put("gamme", t.gamme).put("tonique", t.tonique)
                     .put("jeu", JSONObject().put("accords", t.accords).put("type", t.typeAccord).put("renv", t.renversement).put("arp", t.arp).put("mode", t.arpMode).put("grille", t.arpGrille).put("oct", t.arpOctaves).put("duree", t.arpDuree.toDouble()).put("latch", t.arpLatch)).put("inserts", JSONArray().also { ia ->
                         for (ins in t.inserts) ia.put(JSONObject().put("type", ins.type).put("actif", ins.actif).put("p", JSONArray().also { pa -> ins.p.forEach { pa.put(it.toDouble()) } }))
                     }))
-                }).put("song", so).put("songBoucle", boucleSong).put("changement", changement).put("fx", effets).put("mod", Mod.versJson(mod)).toString(),
-        )
+                }).put("song", so).put("songBoucle", boucleSong).put("changement", changement).put("fx", effets).put("mod", Mod.versJson(mod)).toString()
         val utilises = pads.flatMap { listOf(it.source) + it.couches }.filterNotNull().filter { it.startsWith("fichier:") }.map { it.split(":")[1] }.toSet()
-        dossierSons.listFiles()?.forEach { if (it.name !in utilises) it.delete() }
+        return texte to utilises
+    }
+
+    /** Écriture sûre : fichier temporaire, puis renommage. L'ancienne version reste en copie de secours. */
+    @Synchronized
+    private fun ecrire(texte: String, utilises: Set<String>) {
+        if (gele || texte == dernierEcrit) return
+        val tmp = File(fichier.path + ".tmp")
+        java.io.FileOutputStream(tmp).use { it.write(texte.toByteArray()); it.fd.sync() }
+        if (fichier.exists()) fichier.renameTo(secours)
+        if (!tmp.renameTo(fichier)) { tmp.copyTo(fichier, true); tmp.delete() }
+        dernierEcrit = texte
+        if (chargeOk) dossierSons.listFiles()?.forEach { if (it.name !in utilises) it.delete() }
+    }
+
+    fun enregistrer() {
+        val (t, u) = instantane() ?: return
+        ecrire(t, u)
+    }
+
+    /** Sauvegarde automatique : la photo est prise ici, l'écriture se fait hors du fil d'interface. */
+    suspend fun enregistrerEnFond() {
+        val (t, u) = instantane() ?: return
+        withContext(Dispatchers.IO) { runCatching { ecrire(t, u) } }
     }
 
     private fun versJson(s: Sequenceur): JSONObject {

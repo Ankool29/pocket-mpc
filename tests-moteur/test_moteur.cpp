@@ -1,0 +1,98 @@
+// Tests du moteur audio, compilés sur le serveur de GitHub (sans Android) avant l'APK.
+// Chaque vérification qui échoue affiche ÉCHEC et le programme rend 1 : l'APK n'est pas construit.
+#include "moteur.h"
+#include <cstdio>
+#include <cmath>
+#include <vector>
+#include <string>
+#include <algorithm>
+using namespace pm;
+
+static int echecs = 0;
+#define VERIFIER(cond, ...) do { if (cond) { printf("ok      "); } else { printf("ÉCHEC   "); ++echecs; } printf(__VA_ARGS__); printf("\n"); } while (0)
+
+static std::shared_ptr<Echantillon> clic() {
+    auto e = std::make_shared<Echantillon>();
+    e->donnees.assign(2 * 40, 0.f); e->donnees[0] = e->donnees[1] = 1.f; e->images = 40; e->frequence = 48000;
+    return e;
+}
+// Un appel = 1 tick (250 images à 120 BPM, 48 kHz) : on note les ticks où le pad sonne.
+static std::vector<int> ticksJoues(Moteur& m, int ticks) {
+    std::vector<int> r; float b[2 * 250];
+    for (int t = 0; t < ticks; t++) { m.rendre(b, 250, 48000.f); float e = 0; for (float x : b) e += std::fabs(x); if (e > 0.05f) r.push_back(t); }
+    return r;
+}
+static std::shared_ptr<Sequence> rangee(int sens, std::vector<NoteSeq> notes) {
+    auto s = std::make_shared<Sequence>(); s->longueur = 384; s->notes = notes;
+    std::sort(s->notes.begin(), s->notes.end(), [](auto& a, auto& b) { return a.tick < b.tick; });
+    s->ligneDe.assign(NB_PADS, -1); s->ligneDe[0] = 0; s->lignes.push_back({0, 24, 3, sens, {}});
+    for (int i = 0; i < (int)s->notes.size(); i++) if (s->notes[i].pad == 0) s->lignes[0].notes.push_back(i);
+    return s;
+}
+static std::string texte(const std::vector<int>& v) { std::string s; for (int x : v) s += std::to_string(x) + " "; return s; }
+
+int main() {
+    // 1. Séquenceur : notes placées au bon tick
+    { Moteur m; m.definir(0, clic()); m.definirMetronome(0); m.regler(0, MODE, 0);
+      auto s = std::make_shared<Sequence>(); s->longueur = 96; s->notes = {{0, 0, 1.f, 12, -1, 0.f}, {48, 0, 1.f, 12, -1, 0.f}};
+      m.publierSequence(0, s); m.demarrerLecture(false);
+      auto t = ticksJoues(m, 200);
+      VERIFIER(t == std::vector<int>({0, 48, 96, 144, 192}), "séquence en boucle : %s", texte(t).c_str()); }
+    // 2. Rangées OXI : avant, arrière, aller-retour
+    const std::vector<std::vector<int>> attendu = {{0, 48, 72, 120, 144, 192}, {0, 48, 72, 120, 144, 192}, {0, 48, 96, 144, 192}};
+    for (int sens = 0; sens < 3; sens++) {
+        Moteur m; m.definir(0, clic()); m.definirMetronome(0); m.regler(0, MODE, 0);
+        m.publierSequence(0, rangee(sens, {{0, 0, 1.f, 24, -1, 0.f}, {48, 0, 1.f, 24, -1, 0.f}})); m.demarrerLecture(false);
+        auto t = ticksJoues(m, 200);
+        VERIFIER(t == attendu[sens], "rangée de 3 pas, sens %d : %s", sens, texte(t).c_str());
+    }
+    // 3. Ratchet 4 : 4 coups régulièrement espacés
+    { Moteur m; m.definir(0, clic()); m.definirMetronome(0); NoteSeq n{0, 0, 1.f, 48, -1, 0.f}; n.ratchet = 4;
+      auto s = std::make_shared<Sequence>(); s->longueur = 96; s->notes = {n}; m.publierSequence(0, s); m.demarrerLecture(false);
+      auto t = ticksJoues(m, 50);
+      VERIFIER(t == std::vector<int>({0, 12, 24, 36}), "ratchet 4 : %s", texte(t).c_str()); }
+    // 4. Probabilité 30 % : entre 20 et 40 % des coups
+    { Moteur m; m.definir(0, clic()); m.definirMetronome(0); NoteSeq n{0, 0, 1.f, 24, -1, 0.f}; n.proba = 0.3f;
+      auto s = std::make_shared<Sequence>(); s->longueur = 24; s->notes = {n}; m.publierSequence(0, s); m.demarrerLecture(false);
+      int joue = (int)ticksJoues(m, 24 * 400).size();
+      VERIFIER(joue > 80 && joue < 160, "probabilité 30 %% : %d coups sur 400", joue); }
+    // 5. Nouveau projet : plus aucun son
+    { Moteur m; for (int p = 0; p < 16; p++) m.definir(p, sonKit(p)); float b[2 * 256];
+      for (int p = 0; p < 16; p++) m.jouer(p, 1.f); m.rendre(b, 64, 48000.f); m.toutVider(); double e = 0;
+      for (int i = 0; i < 20; i++) { m.rendre(b, 64, 48000.f); for (float x : b) e += x * x; }
+      m.jouer(0, 1.f); for (int i = 0; i < 20; i++) { m.rendre(b, 64, 48000.f); for (float x : b) e += x * x; }
+      VERIFIER(e == 0.0, "après « nouveau projet » : énergie %.6f", e); }
+    // 6. Les 24 moteurs Plaits sonnent, sans NaN ni dépassement
+    { Moteur m; m.reglerSynth(1, S_SOURCE, 1); float b[2 * 256]; int muets = 0; float crete = 0;
+      for (int eng = 0; eng < 24; eng++) {
+          m.reglerSynth(1, S_MOTEUR, eng); m.jouer(64, 1.f, -1, -1, -12); double e = 0;
+          for (int i = 0; i < 40; i++) { m.rendre(b, 256, 48000.f); for (float x : b) { e += x * x; crete = std::max(crete, std::fabs(x)); } }
+          if (e < 1e-3 || std::isnan(e)) { ++muets; printf("        moteur %d muet ou NaN\n", eng); }
+          m.relacher(64); for (int i = 0; i < 60; i++) m.rendre(b, 256, 48000.f);
+      }
+      VERIFIER(muets == 0 && crete <= 1.f, "24 moteurs Plaits : %d muets, crête %.3f", muets, crete); }
+    // 7. Accord de 6 notes : pas de saturation
+    { Moteur m; m.reglerSynth(1, S_SOURCE, 1); float b[2 * 256]; float crete = 0;
+      for (float n : {0.f, 3.f, 7.f, 10.f, 14.f, 17.f}) m.jouer(64, 1.f, -1, -1, n);
+      for (int i = 0; i < 100; i++) { m.rendre(b, 256, 48000.f); for (float x : b) crete = std::max(crete, std::fabs(x)); }
+      VERIFIER(crete < 0.95f, "accord de 6 notes : crête %.3f", crete); }
+    // 8. Acid 303 et Rings sonnent, en direct et en séquence
+    for (int src : {2, 3}) {
+        Moteur m; m.reglerSynth(1, S_SOURCE, src); m.definirMetronome(0); float b[2 * 256]; double e = 0, es = 0; float crete = 0;
+        m.jouer(64, 1.f, -1, -1, -24); for (int i = 0; i < 100; i++) { m.rendre(b, 256, 48000.f); for (float x : b) e += x * x; }
+        m.relacher(64);
+        auto s = std::make_shared<Sequence>(); s->longueur = 384; for (int k = 0; k < 4; k++) s->notes.push_back({k * 96, 64, 1.f, 48, -1, (float)(k * 3 - 24)});
+        m.publierSequence(0, s); m.demarrerLecture(false);
+        for (int i = 0; i < 750; i++) { m.rendre(b, 256, 48000.f); for (float x : b) { es += x * x; crete = std::max(crete, std::fabs(x)); } }
+        VERIFIER(e > 1.0 && es > 1.0 && !std::isnan(es) && crete <= 1.f, "%s : direct %.1f, séquence %.1f, crête %.3f", src == 2 ? "Acid 303" : "Rings", e, es, crete);
+    }
+    // 9. Arpégiateur : il joue, puis s'arrête au relâchement
+    { Moteur m; m.reglerSynth(1, S_SOURCE, 1); float b[2 * 256];
+      m.definirArp(true, 0, 24, 2, 0.5f); m.repeatDebut(0, 64, 1.f, 7); m.repeatDebut(1, 64, 1.f, 0); m.repeatDebut(2, 64, 1.f, 4);
+      double e = 0; for (int i = 0; i < 200; i++) { m.rendre(b, 256, 48000.f); for (float x : b) e += x * x; }
+      m.repeatFin(0); m.repeatFin(1); m.repeatFin(2); for (int i = 0; i < 400; i++) m.rendre(b, 256, 48000.f);
+      VERIFIER(e > 1.0 && m.synth.voixActives() == 0, "arpège : énergie %.1f, voix après relâche %d", e, m.synth.voixActives()); }
+
+    printf("\n%s (%d échec%s)\n", echecs ? "TESTS DU MOTEUR EN ÉCHEC" : "Tous les tests du moteur passent", echecs, echecs > 1 ? "s" : "");
+    return echecs ? 1 : 0;
+}

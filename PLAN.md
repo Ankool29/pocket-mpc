@@ -46,7 +46,7 @@ Tout nouvel écran suit ces règles.
 | Pad Mute (271) | Page **Mute**, onglet Pads | ✅ | Même chose pour les pads de la track. |
 | Sample Edit (278), Trim (281) | Pad Edit, onglet Son | 🟡 | Début/fin faits. Traitements à faire plus tard : normaliser, fondu, silence, extraire. |
 | Chop (292) | Page **Chop** | ✅ | Attaques, régions, manuel, vers une banque. |
-| Pad Mode (303) | Page **Pads**, option keygroup | ⬜ | Gammes et accords sur les pads, utile pour les keygroups. |
+| Pad Mode (303) | Page **Pads**, option keygroup | ✅ | Gammes, tonique, accords sur un pad, arpégiateur. |
 | Next Sequence (329) | Page **Séq. / Song**, onglet Séquences | ✅ | Grille des 8 séquences, enchaînement en fin de boucle, à la mesure ou tout de suite. |
 | Song (339) | Page **Séq. / Song**, onglet Song | ✅ | Étapes (séquence × passages), réordonner, boucle sur une étape, étape en cours affichée. |
 | Live Control, MIDI Control, Key Ranges, Pad Color, Clip Matrix (333–505) | — | ✖ | Lié au matériel ou au live avancé. |
@@ -54,7 +54,7 @@ Tout nouvel écran suit ces règles.
 | Keygroup (synthé) | Page **Synth** (bouton SYNTH quand la track active est un keygroup) | ✅ | Plaits (Mutable Instruments, MIT) : 24 moteurs, Harmoniques / Timbre / Morph, LPG ou ADSR, 8 voix poly ou mono, OUT/AUX, vélocité → timbre ; gammes et tonique sur les pads ; relâchement note par note. |
 | Sampler (enregistrement) | Page **Sampler** | ✅ | Depuis Pad Edit : entrée micro ou USB, vumètre, seuil avec pré-roulement ou départ immédiat, durée max, normaliser, couper le silence final, écouter puis garder dans le pad. |
 | Q-Links | Remplacés par la page **Mod** (E16) | ✖ | Les 16 encodeurs assignables les remplacent. |
-| DrumSynth (452) et instruments | Tracks **keygroup** | ⬜ | Moteurs de synthèse libres : Plaits, Open303, msfa (DX7). Voir la liste dans la mémoire du projet. |
+| DrumSynth (452) et instruments | Tracks **keygroup** | ✅ | Moteurs de synthèse libres : Plaits, Open303, msfa (DX7). Voir la liste dans la mémoire du projet. |
 | Pages propres à l'app | Tempo, Édit (track) | ✅ / 🟡 | Tempo : BPM, tap, quantification, swing, longueur, métronome. Édit : nom et type de la track. |
 | Export | Page FX | ✅ | WAV de la séquence, du Song, des pads. Kits .xpm pour la MPC : plus tard (il faut un fichier .xpm d'exemple). |
 
@@ -84,3 +84,26 @@ Tout nouvel écran suit ces règles.
 
 Chaque étape : lire les pages du manuel, proposer une liste de priorités, valider avec l'utilisateur, construire,
 puis mettre à jour ce tableau.
+
+
+## Audit du 18 décembre 2026
+
+Fait (lot fiabilité) :
+- Sauvegarde sûre : écriture dans un fichier temporaire puis renommage, copie de secours `projet.json.bak`. Un projet illisible n'est plus écrasé : on reprend la copie de secours, le fichier abîmé est gardé à côté, et aucun son n'est supprimé.
+- Sauvegarde automatique toutes les 30 s, écrite hors du fil d'interface.
+- Automation Mod rejouée à chaque image (120 par seconde) au lieu de toutes les 25 ms. Reste possible plus tard : la rejouer dans le moteur audio.
+- File d'événements agrandie (4 096) ; si elle est pleine, l'envoi attend au lieu de perdre la note.
+- Tests du moteur C++ dans `tests-moteur/`, lancés par GitHub avant l'APK.
+- `Application.kt` découpé en un fichier par groupe de pages dans `ui/`.
+
+Futures améliorations (par ordre proposé) :
+1. MIDI USB : horloge avec l'OXI One, notes en entrée, sortie vers le Bluebox.
+2. Export des kits `.xpm` pour la MPC One+ (attend un fichier exemple).
+3. Export MIDI d'une séquence.
+4. Traitements de sample : normaliser, fondus, inverser, silence, étirement temporel.
+5. Rééchantillonnage de la sortie dans un pad.
+6. Clouds en effet, Elements, moteur DX7 (msfa).
+7. Indicateur de charge du processeur.
+8. Swing par track, courbe de vélocité, couleurs de pads.
+9. Fonctions bonus de l'E16 (morph, aléatoire, looper, LFO).
+10. Historique des 5 dernières sauvegardes.

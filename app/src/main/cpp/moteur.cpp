@@ -1,5 +1,8 @@
 #include "moteur.h"
 
+#include <chrono>
+#include <thread>
+
 #include <cmath>
 
 namespace pm {
@@ -79,7 +82,9 @@ Moteur::Moteur() {
 
 void Moteur::pousser(const Evenement& e) {
     std::lock_guard<std::mutex> l(verrou);
-    file.pousser(e);
+    // File pleine (très rare) : on attend que le fil audio la vide plutôt que de perdre
+    // un événement (un relâchement perdu laisserait une note bloquée).
+    for (int i = 0; i < 50 && !file.pousser(e); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(1));
 }
 
 void Moteur::jouer(int pad, float velocite, float debut, float fin, float accord) {
