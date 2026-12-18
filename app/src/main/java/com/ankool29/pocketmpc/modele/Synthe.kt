@@ -22,20 +22,52 @@ object Synthe {
     const val GLISSE = 17 // TB-303 : temps de slide
     const val POLY_RINGS = 18 // Rings : 0 = 1 voix, 1 = 2, 2 = 4
     const val MODELE_RINGS = 19
-    const val NB = 20
-    val DEFAUTS = listOf(1f, 8f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 1f, 0.005f, 0.3f, 0.7f, 0.3f, 0.8f, 0f, 0f, 0f, 0.3f, 0.3f, 2f, 0f)
-    val CLES = listOf("source", "moteur", "harmo", "timbre", "morph", "declin", "couleur", "modeEnv", "att", "dec", "sus", "rel", "volume", "mono", "transpo", "aux", "velTimbre", "glisse", "polyRings", "modeleRings")
+    // Polysynthé analogique
+    const val A_FORME1 = 20
+    const val A_PW = 21
+    const val A_FORME2 = 22
+    const val A_DESACC = 23
+    const val A_OCT2 = 24
+    const val A_MIX = 25
+    const val A_SUB = 26
+    const val A_BRUIT = 27
+    const val A_CUTOFF = 28
+    const val A_RESO = 29
+    const val A_ENVF = 30
+    const val A_KBD = 31
+    const val A_DRIVE = 32
+    const val A_FATT = 33
+    const val A_FDEC = 34
+    const val A_FSUS = 35
+    const val A_FREL = 36
+    const val A_LFO_VIT = 37
+    const val A_LFO_HAUT = 38
+    const val A_LFO_FILT = 39
+    const val A_LFO_PWM = 40
+    const val A_UNI = 41
+    const val A_CHORUS = 42
+    const val NB = 43
+    val DEFAUTS = listOf(
+        1f, 8f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 1f, 0.005f, 0.3f, 0.7f, 0.3f, 0.8f, 0f, 0f, 0f, 0.3f, 0.3f, 2f, 0f,
+        1f, 0f, 1f, 0.55f, 0f, 0.5f, 0f, 0f, 0.55f, 0.2f, 0.7f, 0.5f, 0.2f, 0.005f, 0.4f, 0.3f, 0.4f, 4f, 0f, 0f, 0f, 0f, 0.3f,
+    )
+    val CLES = listOf(
+        "source", "moteur", "harmo", "timbre", "morph", "declin", "couleur", "modeEnv", "att", "dec", "sus", "rel", "volume", "mono", "transpo", "aux", "velTimbre", "glisse", "polyRings", "modeleRings",
+        "aForme1", "aPw", "aForme2", "aDesacc", "aOct2", "aMix", "aSub", "aBruit", "aCutoff", "aReso", "aEnvF", "aKbd", "aDrive", "aFatt", "aFdec", "aFsus", "aFrel", "aLfoVit", "aLfoHaut", "aLfoFilt", "aLfoPwm", "aUni", "aChorus",
+    )
 
     // Sources : 0 sample du pad A1, 1 Plaits, 2 TB-303, 3 Rings
     const val SRC_SAMPLE = 0
     const val SRC_PLAITS = 1
     const val SRC_303 = 2
     const val SRC_RINGS = 3
-    val SOURCES = listOf("Sample", "Plaits", "Acid 303", "Rings")
+    const val SRC_VA = 4
+    val SOURCES = listOf("Sample", "Plaits", "Acid 303", "Rings", "Analogique")
 
     /** Réglages de départ quand on choisit un moteur (les boutons sont partagés entre moteurs). */
     fun preReglages(source: Int): Map<Int, Float> = when (source) {
         SRC_303 -> mapOf(HARMO to 0.35f, TIMBRE to 0.7f, MORPH to 0.6f, DECLIN to 0.25f, COULEUR to 0.6f, AUX to 0f, GLISSE to 0.3f, VOLUME to 0.8f)
+        SRC_VA -> mapOf(ATT to 0.01f, DEC to 0.3f, SUS to 0.8f, REL to 0.4f, VOLUME to 0.8f, VEL_TIMBRE to 0.3f, GLISSE to 0f, MONO to 0f)
         SRC_RINGS -> mapOf(HARMO to 0.3f, TIMBRE to 0.6f, MORPH to 0.55f, DECLIN to 0.3f, AUX to 0.6f, VEL_TIMBRE to 0.3f, VOLUME to 0.8f)
         else -> mapOf(HARMO to 0.5f, TIMBRE to 0.5f, MORPH to 0.5f, DECLIN to 0.5f, COULEUR to 0.5f, AUX to 0f, VOLUME to 0.8f)
     }
@@ -44,6 +76,7 @@ object Synthe {
     fun nomParam(source: Int, k: Int): String? = when (source) {
         SRC_303 -> mapOf(HARMO to "Cutoff", TIMBRE to "Résonance", MORPH to "Env mod", DECLIN to "Decay", COULEUR to "Accent", AUX to "Forme d'onde", GLISSE to "Slide")[k]
         SRC_RINGS -> mapOf(HARMO to "Structure", TIMBRE to "Brillance", MORPH to "Amortissement", DECLIN to "Position", AUX to "Largeur stéréo")[k]
+        SRC_VA -> mapOf(A_CUTOFF to "Coupure", A_RESO to "Résonance", A_ENVF to "Env filtre", A_DRIVE to "Drive", A_DESACC to "Désaccord", A_MIX to "Osc 1/2", A_PW to "Largeur", A_LFO_VIT to "LFO vitesse", A_LFO_HAUT to "LFO → hauteur", A_LFO_FILT to "LFO → filtre", A_LFO_PWM to "LFO → largeur", A_UNI to "Unisson", A_CHORUS to "Chorus", A_SUB to "Sub", A_BRUIT to "Bruit", GLISSE to "Glide")[k]
         else -> null
     }
     val MODELES_RINGS = listOf("Modal" to "Résonateur modal : cloches, bois, verre", "Cordes sympathiques" to "Cordes qui vibrent par sympathie", "Corde" to "Corde pincée modélisée", "Voix FM" to "Synthé FM à deux opérateurs", "Cordes sympa. (accord)" to "Cordes sympathiques accordées en accord", "Corde + réverbe" to "Corde avec réverbe intégrée")

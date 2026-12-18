@@ -71,6 +71,10 @@ object Mod {
         Triple(Synthe.DECLIN, "Déclin LPG", 0f..1f), Triple(Synthe.COULEUR, "Couleur LPG", 0f..1f), Triple(Synthe.ATT, "Attaque", 0.001f..3f),
         Triple(Synthe.DEC, "Déclin", 0.01f..3f), Triple(Synthe.SUS, "Maintien", 0f..1f), Triple(Synthe.REL, "Relâchement", 0.005f..5f),
         Triple(Synthe.VOLUME, "Volume", 0f..1f), Triple(Synthe.AUX, "OUT/AUX", 0f..1f), Triple(Synthe.MOTEUR, "Moteur", 0f..23f), Triple(Synthe.GLISSE, "Slide", 0f..1f),
+        Triple(Synthe.A_CUTOFF, "Coupure (analog.)", 0f..1f), Triple(Synthe.A_RESO, "Résonance (analog.)", 0f..1f), Triple(Synthe.A_ENVF, "Env filtre (analog.)", 0f..1f),
+        Triple(Synthe.A_DRIVE, "Drive (analog.)", 0f..1f), Triple(Synthe.A_DESACC, "Désaccord (analog.)", 0f..1f), Triple(Synthe.A_MIX, "Osc 1/2 (analog.)", 0f..1f),
+        Triple(Synthe.A_PW, "Largeur (analog.)", 0f..1f), Triple(Synthe.A_LFO_VIT, "LFO vitesse (analog.)", 0.05f..20f), Triple(Synthe.A_LFO_FILT, "LFO → filtre (analog.)", 0f..1f),
+        Triple(Synthe.A_UNI, "Unisson (analog.)", 0f..1f), Triple(Synthe.A_CHORUS, "Chorus (analog.)", 0f..1f),
     )
     /** Réglages de pad pilotables : paramètre, nom, plage. */
     val PARAMS_PAD = listOf(

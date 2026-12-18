@@ -110,3 +110,6 @@ Futures améliorations (par ordre proposé) :
 
 ## Effets (18 décembre 2026)
 Inserts ajoutés (6 réglages max, mémoire allouée par le fil d'interface) : Chorus, Flanger, Phaser, Délai tempo (divisions, ping-pong), Délai bande (wow & flutter, saturation), Réverbe plaque (Dattorro, shimmer +1 octave), Transitoires, Stéréo (largeur, graves mono), Trémolo / Auto-pan (synchro tempo), Sidechain (clé = une autre track), Granulaire (Clouds, MIT).
+
+## Polysynthé analogique (18 décembre 2026)
+Source « Analogique » des tracks keygroup (code maison) : 8 voix, 2 oscillateurs (triangle, scie, impulsion avec largeur), octave et désaccord de l'osc 2, sub, bruit, unisson (3 copies), filtre en échelle 24 dB (TPT, entrée saturée, drive), enveloppe de filtre et de volume ADSR, LFO (hauteur, filtre, largeur), glide, mono/poly avec legato, chorus stéréo par track. Façade à boutons rotatifs.

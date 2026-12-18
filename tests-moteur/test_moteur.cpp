@@ -138,6 +138,15 @@ int main() {
           VERIFIER(!nan && e > 0.5 && crete <= 1.f && (!aTraine || traine > 0.01), "insert %s : énergie %.1f, traîne %.3f, crête %.2f", noms[type - INS_CHORUS], e, traine, crete);
       } }
 
+    // 14. Polysynthé analogique : accord de 4 notes, sans NaN ni saturation, voix libérées après le relâchement
+    { Moteur m; m.reglerSynth(1, S_SOURCE, 4); m.reglerSynth(1, S_A_RESO, 0.9f); m.reglerSynth(1, S_A_UNI, 0.6f); m.reglerSynth(1, S_A_SUB, 0.5f);
+      float b[2 * 256]; double e = 0; float crete = 0; bool nan = false;
+      for (float n : {0.f, 4.f, 7.f, 11.f}) m.jouer(64, 1.f, -1, -1, n);
+      for (int i = 0; i < 200; i++) { m.rendre(b, 256, 48000.f); for (float x : b) { nan |= std::isnan(x); e += x * x; crete = std::max(crete, std::fabs(x)); } }
+      const int pendant = m.synth.voixActives();
+      m.relacher(64); for (int i = 0; i < 600; i++) m.rendre(b, 256, 48000.f);
+      VERIFIER(!nan && e > 10.0 && crete < 1.f && pendant == 4 && m.synth.voixActives() == 0, "analogique : énergie %.1f, crête %.3f, voix %d puis %d", e, crete, pendant, m.synth.voixActives()); }
+
     printf("\n%s (%d échec%s)\n", echecs ? "TESTS DU MOTEUR EN ÉCHEC" : "Tous les tests du moteur passent", echecs, echecs > 1 ? "s" : "");
     return echecs ? 1 : 0;
 }

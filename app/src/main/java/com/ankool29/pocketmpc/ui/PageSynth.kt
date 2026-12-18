@@ -311,6 +311,92 @@ internal fun FacadeAcid(s: List<Float>, regler: (Int, Float) -> Unit) {
 
 // ---------- Synthé Plaits (tracks keygroup) ----------
 
+/** Bouton rotatif avec sa valeur affichée dessous. */
+@Composable
+internal fun PotardV(
+    nom: String, valeur: Float, plage: ClosedFloatingPointRange<Float>, defaut: Float, taille: androidx.compose.ui.unit.Dp,
+    capuchon: Color, encre: Color, texte: String, modifier: Modifier = Modifier, entier: Boolean = false, changer: (Float) -> Unit,
+) {
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Potard(nom, valeur, plage, defaut, taille, capuchon, encre, entier, changer)
+        Text(texte, color = encre.copy(alpha = 0.75f), fontSize = 10.sp, maxLines = 1)
+    }
+}
+
+/** Section de façade : titre gravé et une rangée de boutons. */
+@Composable
+private fun SectionVA(titre: String, encre: Color, contenu: @Composable RowScope.() -> Unit) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(Color.White.copy(alpha = 0.45f)).padding(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(titre, color = encre, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.Top, content = contenu)
+    }
+}
+
+/** Façade du polysynthé analogique : oscillateurs, filtre, enveloppes, LFO, jeu. */
+@Composable
+internal fun FacadeAnalogique(s: List<Float>, regler: (Int, Float) -> Unit) {
+    val encre = Color(0xFF26272A)
+    val bleu = Color(0xFF3D7EFF)
+    val orange = Color(0xFFE06A2C)
+    val gris = Color(0xFF6B6E76)
+    val formes = listOf("Triangle", "Scie", "Impulsion")
+    fun pc(v: Float) = "${(v * 100).roundToInt()} %"
+    fun sec(v: Float) = if (v < 1f) "${(v * 1000).roundToInt()} ms" else "%.1f s".format(v)
+    val T = 50.dp
+    Facade("POLYSYNTHÉ ANALOGIQUE", Color(0xFFECE9E3), encre) {
+        SectionVA("OSCILLATEURS", encre) {
+            PotardV("FORME 1", s[Synthe.A_FORME1], 0f..2f, 1f, T, gris, encre, formes[s[Synthe.A_FORME1].roundToInt().coerceIn(0, 2)], Modifier.weight(1f), entier = true) { regler(Synthe.A_FORME1, it) }
+            PotardV("LARGEUR", s[Synthe.A_PW], 0f..1f, 0f, T, gris, encre, pc(s[Synthe.A_PW]), Modifier.weight(1f)) { regler(Synthe.A_PW, it) }
+            PotardV("FORME 2", s[Synthe.A_FORME2], 0f..2f, 1f, T, gris, encre, formes[s[Synthe.A_FORME2].roundToInt().coerceIn(0, 2)], Modifier.weight(1f), entier = true) { regler(Synthe.A_FORME2, it) }
+            PotardV("OCTAVE 2", s[Synthe.A_OCT2], -24f..24f, 0f, T, gris, encre, "%+d dt".format(s[Synthe.A_OCT2].roundToInt()), Modifier.weight(1f), entier = true) { regler(Synthe.A_OCT2, it) }
+        }
+        SectionVA("MÉLANGE", encre) {
+            PotardV("DÉSACC.", s[Synthe.A_DESACC], 0f..1f, 0.55f, T, gris, encre, "%+d ct".format(((s[Synthe.A_DESACC] - 0.5f) * 100).roundToInt()), Modifier.weight(1f)) { regler(Synthe.A_DESACC, it) }
+            PotardV("OSC 1 / 2", s[Synthe.A_MIX], 0f..1f, 0.5f, T, gris, encre, pc(s[Synthe.A_MIX]), Modifier.weight(1f)) { regler(Synthe.A_MIX, it) }
+            PotardV("SUB", s[Synthe.A_SUB], 0f..1f, 0f, T, gris, encre, pc(s[Synthe.A_SUB]), Modifier.weight(1f)) { regler(Synthe.A_SUB, it) }
+            PotardV("BRUIT", s[Synthe.A_BRUIT], 0f..1f, 0f, T, gris, encre, pc(s[Synthe.A_BRUIT]), Modifier.weight(1f)) { regler(Synthe.A_BRUIT, it) }
+        }
+        SectionVA("FILTRE 24 dB", encre) {
+            val fc = 20.0 * Math.pow(2.0, 10.0 * s[Synthe.A_CUTOFF])
+            PotardV("COUPURE", s[Synthe.A_CUTOFF], 0f..1f, 0.55f, 64.dp, orange, encre, if (fc >= 1000) "%.1f kHz".format(fc / 1000) else "${fc.roundToInt()} Hz", Modifier.weight(1.3f)) { regler(Synthe.A_CUTOFF, it) }
+            PotardV("RÉSO.", s[Synthe.A_RESO], 0f..1f, 0.2f, 64.dp, orange, encre, pc(s[Synthe.A_RESO]), Modifier.weight(1.3f)) { regler(Synthe.A_RESO, it) }
+            PotardV("ENV", s[Synthe.A_ENVF], 0f..1f, 0.7f, T, orange, encre, "%+d %%".format(((s[Synthe.A_ENVF] - 0.5f) * 200).roundToInt()), Modifier.weight(1f)) { regler(Synthe.A_ENVF, it) }
+            PotardV("CLAVIER", s[Synthe.A_KBD], 0f..1f, 0.5f, T, orange, encre, pc(s[Synthe.A_KBD]), Modifier.weight(1f)) { regler(Synthe.A_KBD, it) }
+            PotardV("DRIVE", s[Synthe.A_DRIVE], 0f..1f, 0.2f, T, orange, encre, pc(s[Synthe.A_DRIVE]), Modifier.weight(1f)) { regler(Synthe.A_DRIVE, it) }
+        }
+        SectionVA("ENVELOPPE DU FILTRE", encre) {
+            PotardV("A", s[Synthe.A_FATT], 0.001f..5f, 0.005f, T, orange, encre, sec(s[Synthe.A_FATT]), Modifier.weight(1f)) { regler(Synthe.A_FATT, it) }
+            PotardV("D", s[Synthe.A_FDEC], 0.01f..5f, 0.4f, T, orange, encre, sec(s[Synthe.A_FDEC]), Modifier.weight(1f)) { regler(Synthe.A_FDEC, it) }
+            PotardV("S", s[Synthe.A_FSUS], 0f..1f, 0.3f, T, orange, encre, pc(s[Synthe.A_FSUS]), Modifier.weight(1f)) { regler(Synthe.A_FSUS, it) }
+            PotardV("R", s[Synthe.A_FREL], 0.01f..5f, 0.4f, T, orange, encre, sec(s[Synthe.A_FREL]), Modifier.weight(1f)) { regler(Synthe.A_FREL, it) }
+        }
+        SectionVA("ENVELOPPE DU VOLUME", encre) {
+            PotardV("A", s[Synthe.ATT], 0.001f..5f, 0.01f, T, bleu, encre, sec(s[Synthe.ATT]), Modifier.weight(1f)) { regler(Synthe.ATT, it) }
+            PotardV("D", s[Synthe.DEC], 0.01f..5f, 0.3f, T, bleu, encre, sec(s[Synthe.DEC]), Modifier.weight(1f)) { regler(Synthe.DEC, it) }
+            PotardV("S", s[Synthe.SUS], 0f..1f, 0.8f, T, bleu, encre, pc(s[Synthe.SUS]), Modifier.weight(1f)) { regler(Synthe.SUS, it) }
+            PotardV("R", s[Synthe.REL], 0.01f..5f, 0.4f, T, bleu, encre, sec(s[Synthe.REL]), Modifier.weight(1f)) { regler(Synthe.REL, it) }
+        }
+        SectionVA("LFO", encre) {
+            PotardV("VITESSE", s[Synthe.A_LFO_VIT], 0.05f..20f, 4f, T, gris, encre, "%.2f Hz".format(s[Synthe.A_LFO_VIT]), Modifier.weight(1f)) { regler(Synthe.A_LFO_VIT, it) }
+            PotardV("→ HAUTEUR", s[Synthe.A_LFO_HAUT], 0f..1f, 0f, T, gris, encre, pc(s[Synthe.A_LFO_HAUT]), Modifier.weight(1f)) { regler(Synthe.A_LFO_HAUT, it) }
+            PotardV("→ FILTRE", s[Synthe.A_LFO_FILT], 0f..1f, 0f, T, gris, encre, pc(s[Synthe.A_LFO_FILT]), Modifier.weight(1f)) { regler(Synthe.A_LFO_FILT, it) }
+            PotardV("→ LARGEUR", s[Synthe.A_LFO_PWM], 0f..1f, 0f, T, gris, encre, pc(s[Synthe.A_LFO_PWM]), Modifier.weight(1f)) { regler(Synthe.A_LFO_PWM, it) }
+        }
+        SectionVA("JEU", encre) {
+            PotardV("UNISSON", s[Synthe.A_UNI], 0f..1f, 0f, T, bleu, encre, pc(s[Synthe.A_UNI]), Modifier.weight(1f)) { regler(Synthe.A_UNI, it) }
+            PotardV("CHORUS", s[Synthe.A_CHORUS], 0f..1f, 0.3f, T, bleu, encre, pc(s[Synthe.A_CHORUS]), Modifier.weight(1f)) { regler(Synthe.A_CHORUS, it) }
+            PotardV("GLIDE", s[Synthe.GLISSE], 0f..1f, 0f, T, bleu, encre, sec(s[Synthe.GLISSE] * 0.5f), Modifier.weight(1f)) { regler(Synthe.GLISSE, it) }
+            PotardV("VÉL→FILT.", s[Synthe.VEL_TIMBRE], 0f..1f, 0.3f, T, bleu, encre, pc(s[Synthe.VEL_TIMBRE]), Modifier.weight(1f)) { regler(Synthe.VEL_TIMBRE, it) }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Choix("Poly", s[Synthe.MONO] < 0.5f, Modifier.weight(1f), taille = 12) { regler(Synthe.MONO, 0f) }
+            Choix("Mono", s[Synthe.MONO] >= 0.5f, Modifier.weight(1f), taille = 12) { regler(Synthe.MONO, 1f) }
+            PotardV("TRANSPO", s[Synthe.TRANSPO], -24f..24f, 0f, 44.dp, gris, encre, "%+d".format(s[Synthe.TRANSPO].roundToInt()), Modifier.weight(1f), entier = true) { regler(Synthe.TRANSPO, it) }
+            PotardV("VOLUME", s[Synthe.VOLUME], 0f..1f, 0.8f, 44.dp, gris, encre, pc(s[Synthe.VOLUME]), Modifier.weight(1f)) { regler(Synthe.VOLUME, it) }
+        }
+    }
+}
+
 @Composable
 internal fun PageSynth(projet: Projet, etat: EtatUi) {
     val t = projet.trackActive
@@ -325,8 +411,8 @@ internal fun PageSynth(projet: Projet, etat: EtatUi) {
     val s = tr.synth
     val src = s[Synthe.SOURCE].roundToInt()
     Titre("Moteur de son")
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        for (k in listOf(Synthe.SRC_PLAITS, Synthe.SRC_303, Synthe.SRC_RINGS, Synthe.SRC_SAMPLE)) {
+    for (ligne in listOf(listOf(Synthe.SRC_PLAITS, Synthe.SRC_VA, Synthe.SRC_303), listOf(Synthe.SRC_RINGS, Synthe.SRC_SAMPLE))) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        for (k in ligne) {
             Choix(Synthe.SOURCES[k], src == k, Modifier.weight(1f), taille = 13) {
                 if (k != src) {
                     Synthe.preReglages(k).forEach { (i, v) -> tr.synth[i] = v }
@@ -335,6 +421,7 @@ internal fun PageSynth(projet: Projet, etat: EtatUi) {
                 }
             }
         }
+        if (ligne.size == 2) Spacer(Modifier.weight(1f))
     }
     if (src == Synthe.SRC_SAMPLE) {
         Aide("La track joue le son du pad A1 en gamme sur les pads. Charge-le et règle-le dans Pad Edit (bouton ci-dessous).")
@@ -345,6 +432,12 @@ internal fun PageSynth(projet: Projet, etat: EtatUi) {
         FacadeAcid(s) { k, v -> regler(k, v) }
         Aide("Glisse un bouton vers le haut ou la droite pour le tourner, double-touche pour revenir au réglage de départ. Accent : frappe forte (vélocité 100 sur 127 ou plus). Slide : une note jouée en tenant la précédente, ou deux notes qui se chevauchent en séquence.")
         Bouton("Jouer aux pads", Modifier.fillMaxWidth().height(54.dp), couleur = Couleurs.RougeSombre) { etat.page = Page.PADS }
+        return
+    }
+    if (src == Synthe.SRC_VA) {
+        FacadeAnalogique(s) { k, v -> regler(k, v) }
+        Aide("Deux oscillateurs, un sub et du bruit passent dans un filtre 24 dB résonant, avec son enveloppe, puis l'enveloppe de volume. Glisse un bouton vers le haut ou la droite pour le tourner, double-touche pour le réglage de départ.")
+        Bouton("Jouer aux pads", Modifier.fillMaxWidth().height(46.dp), couleur = Couleurs.RougeSombre) { etat.page = Page.PADS }
         return
     }
     if (src == Synthe.SRC_RINGS) {
