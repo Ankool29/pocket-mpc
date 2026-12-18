@@ -121,7 +121,7 @@ object Moteur {
     /** Gain effectif de la track (volume, mute et solo appliqués). */
     external fun reglerTrack(track: Int, gain: Float)
     /** Insert [slot] (0..3) de la track : type (0 aucun, 1 filtre, 2 EQ, 3 compresseur, 4 saturation, 5 bitcrusher), 4 paramètres 0..1. */
-    external fun reglerInsert(track: Int, slot: Int, type: Int, p0: Float, p1: Float, p2: Float, p3: Float)
+    external fun reglerInsert(track: Int, slot: Int, type: Int, p: FloatArray)
     /** Relâche une note précise (synthé keygroup). */
     external fun relacherAccord(pad: Int, accord: Float)
     /** Vide tous les pads et remet leurs réglages par défaut (changement de projet). */

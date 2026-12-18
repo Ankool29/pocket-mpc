@@ -440,7 +440,7 @@ internal fun EditeurCible(projet: Projet, etat: EtatUi, c: Cible, changer: (Cibl
                 val ins = projet.tracks[c.a].inserts
                 Champ("INSERT", "${c.b + 1} · ${Inserts.NOMS[ins[c.b].type]}", (0 until 4).map { "${it + 1} · ${Inserts.NOMS[ins[it].type]}" to it }) { changer(c.copy(b = it)) }
                 val noms = Inserts.PARAMS[ins[c.b].type]
-                Champ("RÉGLAGE", noms[c.c].ifBlank { "Param. ${c.c + 1}" }, (0 until 4).map { noms[it].ifBlank { "Param. ${it + 1}" } to it }) { changer(c.copy(c = it)) }
+                Champ("RÉGLAGE", noms[c.c].ifBlank { "Param. ${c.c + 1}" }, (0 until 6).filter { noms[it].isNotBlank() }.map { noms[it] to it }) { changer(c.copy(c = it)) }
             }
             4 -> Champ("RÉGLAGE", Mod.PARAMS_SYNTH.firstOrNull { it.first == c.b }?.second ?: "?", Mod.PARAMS_SYNTH.map { it.second to it.first }) { changer(c.copy(b = it)) }
             else -> Champ("RÉGLAGE", Mod.PARAMS_GENERAL[c.a], Mod.PARAMS_GENERAL.mapIndexed { k, n -> n to k }) { changer(c.copy(a = it)) }

@@ -213,7 +213,8 @@ internal fun PageFx(projet: Projet, etat: EtatUi) {
                 }
             }
             if (ins.type != 0) {
-                for (j in 0 until 4) {
+                for (j in 0 until 6) {
+                    if (Inserts.PARAMS[ins.type][j].isBlank()) continue
                     Reglage(Inserts.PARAMS[ins.type][j], ins.p[j], 0f..1f, Inserts.texte(ins.type, j, ins.p[j]), Inserts.DEFAUTS[ins.type][j]) {
                         ins.p[j] = it
                         Mod.apprendre(projet, Cible(2, t, k, j))
@@ -230,8 +231,8 @@ internal fun echangerInserts(projet: Projet, t: Int, a: Int, b: Int) {
     val ia = projet.tracks[t].inserts[a]
     val ib = projet.tracks[t].inserts[b]
     val type = ia.type; val actif = ia.actif; val p = ia.p.toList()
-    ia.type = ib.type; ia.actif = ib.actif; for (j in 0 until 4) ia.p[j] = ib.p[j]
-    ib.type = type; ib.actif = actif; for (j in 0 until 4) ib.p[j] = p[j]
+    ia.type = ib.type; ia.actif = ib.actif; for (j in 0 until 6) ia.p[j] = ib.p[j]
+    ib.type = type; ib.actif = actif; for (j in 0 until 6) ib.p[j] = p[j]
     projet.appliquerInserts(t)
 }
 

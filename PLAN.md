@@ -102,8 +102,11 @@ Futures améliorations (par ordre proposé) :
 3. Export MIDI d'une séquence.
 4. Traitements de sample : normaliser, fondus, inverser, silence, étirement temporel.
 5. ~~Rééchantillonnage de la sortie dans un pad~~ (fait).
-6. Clouds en effet, Elements, moteur DX7 (msfa).
+6. ~~Clouds en effet~~ (fait, insert Granulaire) ; Elements, moteur DX7 (msfa).
 7. Indicateur de charge du processeur.
 8. Swing par track, courbe de vélocité, couleurs de pads.
 9. ~~Fonctions bonus de l'E16~~ (fait : LFO, Snapshot Morph, ALÉA, looper, presets, groupes, échange).
 10. Historique des 5 dernières sauvegardes.
+
+## Effets (18 décembre 2026)
+Inserts ajoutés (6 réglages max, mémoire allouée par le fil d'interface) : Chorus, Flanger, Phaser, Délai tempo (divisions, ping-pong), Délai bande (wow & flutter, saturation), Réverbe plaque (Dattorro, shimmer +1 octave), Transitoires, Stéréo (largeur, graves mono), Trémolo / Auto-pan (synchro tempo), Sidechain (clé = une autre track), Granulaire (Clouds, MIT).

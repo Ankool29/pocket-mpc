@@ -122,6 +122,22 @@ int main() {
       const float sec = (fini + 1) * 240 / 48000.f;
       VERIFIER(clics == 8 && sec > 3.95f && sec < 4.1f && m.decompteRestant() == 0, "décompte : %d clics, départ à %.2f s", clics, sec); }
 
+    // 13. Nouveaux inserts : chaque effet sonne, reste fini et borné ; les effets à retard laissent une traîne
+    { const char* noms[] = {"chorus", "flanger", "phaser", "délai", "bande", "plaque", "transitoires", "stéréo", "trémolo", "sidechain", "granulaire"};
+      for (int type = INS_CHORUS; type <= INS_GRANULAIRE; ++type) {
+          Moteur m; m.definir(0, sonKit(0)); m.definir(1, sonKit(1));
+          const float p[6] = {0.5f, 0.5f, 0.5f, 0.6f, 0.5f, 0.7f};
+          m.reglerInsert(0, 0, type, p);
+          float b[2 * 256]; double e = 0, traine = 0; float crete = 0; bool nan = false;
+          for (int i = 0; i < 750; i++) {
+              if (i % 94 == 0 && i < 300) { m.jouer(0, 1.f); m.jouer(1, 1.f); }
+              m.rendre(b, 256, 48000.f);
+              for (float x : b) { if (std::isnan(x) || std::isinf(x)) nan = true; e += x * x; crete = std::max(crete, std::fabs(x)); if (i > 450) traine += x * x; }
+          }
+          const bool aTraine = type == INS_DELAI || type == INS_BANDE || type == INS_PLAQUE;
+          VERIFIER(!nan && e > 0.5 && crete <= 1.f && (!aTraine || traine > 0.01), "insert %s : énergie %.1f, traîne %.3f, crête %.2f", noms[type - INS_CHORUS], e, traine, crete);
+      } }
+
     printf("\n%s (%d échec%s)\n", echecs ? "TESTS DU MOTEUR EN ÉCHEC" : "Tous les tests du moteur passent", echecs, echecs > 1 ? "s" : "");
     return echecs ? 1 : 0;
 }

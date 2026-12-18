@@ -19,13 +19,14 @@ import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.UUID
+import kotlin.math.roundToInt
 
 /** Une track : un kit de 64 pads (drum) ou un keygroup (futurs moteurs de synthèse). */
-/** Un effet d'insert : type (voir Inserts.NOMS), actif, 4 paramètres normalisés. */
+/** Un effet d'insert : type (voir Inserts.NOMS), actif, 6 paramètres normalisés. */
 class InsertInfo {
     var type by mutableIntStateOf(0)
     var actif by mutableStateOf(true)
-    val p = mutableStateListOf(0.5f, 0.5f, 0.5f, 0.5f)
+    val p = mutableStateListOf(0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f)
     fun choisir(t: Int) {
         type = t
         Inserts.DEFAUTS[t].forEachIndexed { k, v -> p[k] = v }
@@ -34,23 +35,53 @@ class InsertInfo {
 }
 
 object Inserts {
-    val NOMS = listOf("Aucun", "Filtre", "EQ 3 bandes", "Compresseur", "Saturation", "Bitcrusher")
+    val NOMS = listOf(
+        "Aucun", "Filtre", "EQ 3 bandes", "Compresseur", "Saturation", "Bitcrusher",
+        "Chorus", "Flanger", "Phaser", "Délai tempo", "Délai bande", "Réverbe plaque", "Transitoires", "Stéréo", "Trémolo / Auto-pan", "Sidechain", "Granulaire",
+    )
+    /** Noms des 6 paramètres ; un nom vide = paramètre non utilisé (caché). */
     val PARAMS = listOf(
-        listOf("", "", "", ""),
-        listOf("Fréquence", "Résonance", "Type", "Mélange"),
-        listOf("Graves", "Médiums", "Aigus", "Sortie"),
-        listOf("Seuil", "Ratio", "Relâche", "Gain"),
-        listOf("Drive", "Tonalité", "Mélange", "Sortie"),
-        listOf("Bits", "Réduction", "Mélange", "Sortie"),
+        listOf("", "", "", "", "", ""),
+        listOf("Fréquence", "Résonance", "Type", "Mélange", "", ""),
+        listOf("Graves", "Médiums", "Aigus", "Sortie", "", ""),
+        listOf("Seuil", "Ratio", "Relâche", "Gain", "", ""),
+        listOf("Drive", "Tonalité", "Mélange", "Sortie", "", ""),
+        listOf("Bits", "Réduction", "Mélange", "Sortie", "", ""),
+        listOf("Vitesse", "Profondeur", "Largeur", "Mélange", "", ""),
+        listOf("Vitesse", "Profondeur", "Retour", "Mélange", "", ""),
+        listOf("Vitesse", "Profondeur", "Retour", "Mélange", "", ""),
+        listOf("Temps", "Retour", "Tonalité", "Ping-pong", "Mélange", ""),
+        listOf("Temps", "Retour", "Usure", "Saturation", "Tonalité", "Mélange"),
+        listOf("Taille", "Amorti", "Pré-délai", "Shimmer", "Modulation", "Mélange"),
+        listOf("Attaque", "Maintien", "Sortie", "", "", ""),
+        listOf("Largeur", "Graves mono", "Sortie", "", "", ""),
+        listOf("Vitesse", "Profondeur", "Forme", "Mode", "", ""),
+        listOf("Source", "Seuil", "Profondeur", "Relâche", "", ""),
+        listOf("Position", "Taille", "Hauteur", "Densité", "Texture", "Mélange"),
     )
     val DEFAUTS = listOf(
-        listOf(0.5f, 0.5f, 0.5f, 0.5f),
-        listOf(0.6f, 0.3f, 0f, 1f),
-        listOf(0.5f, 0.5f, 0.5f, 0.5f),
-        listOf(0.6f, 0.3f, 0.2f, 0.15f),
-        listOf(0.3f, 0.8f, 1f, 0.6f),
-        listOf(0.5f, 0.2f, 1f, 0.75f),
+        listOf(0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f),
+        listOf(0.6f, 0.3f, 0f, 1f, 0.5f, 0.5f),
+        listOf(0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f),
+        listOf(0.6f, 0.3f, 0.2f, 0.15f, 0.5f, 0.5f),
+        listOf(0.3f, 0.8f, 1f, 0.6f, 0.5f, 0.5f),
+        listOf(0.5f, 0.2f, 1f, 0.75f, 0.5f, 0.5f),
+        listOf(0.35f, 0.5f, 0.7f, 0.5f, 0.5f, 0.5f),
+        listOf(0.3f, 0.6f, 0.6f, 0.5f, 0.5f, 0.5f),
+        listOf(0.3f, 0.6f, 0.5f, 0.6f, 0.5f, 0.5f),
+        listOf(7 / 12f, 0.4f, 0.6f, 0f, 0.3f, 0.5f),
+        listOf(0.55f, 0.45f, 0.4f, 0.3f, 0.5f, 0.35f),
+        listOf(0.6f, 0.4f, 0.1f, 0f, 0.3f, 0.3f),
+        listOf(0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f),
+        listOf(0.6f, 0f, 0.5f, 0.5f, 0.5f, 0.5f),
+        listOf(5 / 12f, 0.6f, 0.2f, 0f, 0.5f, 0.5f),
+        listOf(0f, 0.6f, 0.7f, 0.25f, 0.5f, 0.5f),
+        listOf(0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f),
     )
+    private val DIVS = listOf("1/32", "1/16T", "1/16", "1/8T", "1/16.", "1/8", "1/4T", "1/8.", "1/4", "1/2T", "1/4.", "1/2", "1 mesure")
+    private fun div(v: Float) = DIVS[(v * (DIVS.size - 1) + 0.5f).toInt().coerceIn(0, DIVS.lastIndex)]
+    private fun pc(v: Float) = "${(v * 100).roundToInt()} %"
+    private fun hz(x: Double) = if (x >= 1000) "%.1f kHz".format(x / 1000) else "${x.roundToInt()} Hz"
 
     /** Texte de la valeur, dans l'unité de l'effet. */
     fun texte(type: Int, k: Int, v: Float): String {
@@ -80,6 +111,18 @@ object Inserts {
                 2 -> "${(v * 100).toInt()} %"
                 else -> db(-18f + 24f * v)
             }
+            6, 7, 8 -> when (k) {
+                0 -> "%.2f Hz".format((if (type == 8) 0.03 * Math.pow(150.0, v.toDouble()) else 0.05 * Math.pow(100.0, v.toDouble())))
+                else -> pc(v)
+            }
+            9 -> when (k) { 0 -> div(v); 2 -> hz(500 * Math.pow(36.0, v.toDouble())); else -> pc(v) }
+            10 -> when (k) { 0 -> "${(30 * Math.pow(40.0, v.toDouble())).roundToInt()} ms"; 4 -> hz(500 * Math.pow(36.0, v.toDouble())); else -> pc(v) }
+            11 -> when (k) { 2 -> "${(200 * v).roundToInt()} ms"; else -> pc(v) }
+            12 -> when (k) { 2 -> db(-12f + 24f * v); else -> "%+d".format(((v - 0.5f) * 200).roundToInt()) }
+            13 -> when (k) { 0 -> "${(v * 200).roundToInt()} %"; 1 -> if (v <= 0.02f) "Arrêt" else hz(40 * Math.pow(10.0, v.toDouble())); else -> db(-12f + 24f * v) }
+            14 -> when (k) { 0 -> div(v); 2 -> if (v < 0.15f) "Sinus" else if (v > 0.85f) "Carré" else pc(v); 3 -> if (v < 0.5f) "Trémolo" else "Auto-pan"; else -> pc(v) }
+            15 -> when (k) { 0 -> "Track ${(v * 7 + 0.5f).toInt() + 1}"; 1 -> db(-50f + 50f * v); 3 -> "${(30 + 770 * v).roundToInt()} ms"; else -> pc(v) }
+            16 -> when (k) { 2 -> "%+.1f dt".format((v - 0.5f) * 48f); else -> pc(v) }
             else -> ""
         }
     }
@@ -357,7 +400,7 @@ class Projet(private val ctx: Context) {
 
     fun appliquerInserts(t: Int) {
         tracks[t].inserts.forEachIndexed { k, ins ->
-            Moteur.reglerInsert(t, k, if (ins.actif) ins.type else 0, ins.p[0], ins.p[1], ins.p[2], ins.p[3])
+            Moteur.reglerInsert(t, k, if (ins.actif) ins.type else 0, ins.p.toFloatArray())
         }
     }
 
@@ -773,7 +816,7 @@ class Projet(private val ctx: Context) {
                         val ins = tracks[t].inserts[k]
                         ins.type = io.optInt("type", 0).coerceIn(0, Inserts.NOMS.lastIndex)
                         ins.actif = io.optBoolean("actif", true)
-                        io.optJSONArray("p")?.let { pa -> for (j in 0 until minOf(4, pa.length())) ins.p[j] = pa.getDouble(j).toFloat() }
+                        io.optJSONArray("p")?.let { pa -> for (j in 0 until minOf(6, pa.length())) ins.p[j] = pa.getDouble(j).toFloat() }
                     }
                 }
                 if (o.has("active")) tracks[t].active = o.getBoolean("active")

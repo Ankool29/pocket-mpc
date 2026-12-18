@@ -237,12 +237,9 @@ public:
     // Mixage des tracks : gain effectif (volume, mute et solo déjà appliqués) et crête pour le vumètre
     void reglerTrack(int t, float gain) { if (t >= 0 && t < NB_TRACKS) gainTrack[t].store(gain); }
     // Mixer des tracks : balance (-1..1) et envois de la track, ajoutés à ceux des pads.
-    // Insert [slot] de la track [t] : type (0 = aucun) et 4 paramètres normalisés.
-    void reglerInsert(int t, int slot, int type, const float* p) {
-        if (t < 0 || t >= NB_TRACKS || slot < 0 || slot >= NB_INSERTS) return;
-        for (int k = 0; k < 4; ++k) insP[t][slot][k].store(std::clamp(p[k], 0.f, 1.f));
-        insType[t][slot].store(std::clamp(type, 0, (int)NB_TYPES_INSERT - 1));
-    }
+    // Insert [slot] de la track [t] : type (0 = aucun) et 6 paramètres normalisés.
+    // Fil d'interface : alloue la mémoire de retard ou le granulaire la première fois qu'il en faut.
+    void reglerInsert(int t, int slot, int type, const float* p);
     void reglerTrackMix(int t, float pan, float rev, float del) {
         if (t < 0 || t >= NB_TRACKS) return;
         panTrack[t].store(pan); revTrack[t].store(rev); delTrack[t].store(del);
@@ -349,7 +346,12 @@ private:
     RelSynth relSynth[64];
     int nbRelSynth = 0;  // relâchements programmés des notes de synthé (fil audio)
     std::atomic<int> insType[NB_TRACKS][NB_INSERTS];
-    std::atomic<float> insP[NB_TRACKS][NB_INSERTS][4];
+    std::atomic<float> insP[NB_TRACKS][NB_INSERTS][NB_PARAMS_INSERT];
+    std::unique_ptr<float[]> memIns[NB_TRACKS][NB_INSERTS];
+    std::atomic<float*> ligneIns[NB_TRACKS][NB_INSERTS] = {};
+    std::unique_ptr<CloudsIns> memClouds[NB_TRACKS][NB_INSERTS];
+    std::atomic<CloudsIns*> cloudsIns[NB_TRACKS][NB_INSERTS] = {};
+    float cles[NB_TRACKS][BLOC_MAX];  // niveau de chaque track avant ses inserts (sidechain)
     EtatInsert etatsIns[NB_TRACKS][NB_INSERTS];  // fil audio seulement
     float busTrack[NB_TRACKS][2 * BLOC_MAX];
     bool trackSonne[NB_TRACKS] = {};

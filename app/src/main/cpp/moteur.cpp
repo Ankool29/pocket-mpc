@@ -220,6 +220,22 @@ void Moteur::publierSong(std::shared_ptr<Song> s) {
 
 // ---------- Rendu hors ligne ----------
 
+void Moteur::reglerInsert(int t, int slot, int type, const float* p) {
+    if (t < 0 || t >= NB_TRACKS || slot < 0 || slot >= NB_INSERTS) return;
+    type = std::clamp(type, 0, (int)NB_TYPES_INSERT - 1);
+    if (insertAMemoire(type) && !memIns[t][slot]) {
+        memIns[t][slot].reset(new float[TAILLE_LIGNE]());
+        ligneIns[t][slot].store(memIns[t][slot].get(), std::memory_order_release);
+    }
+    if (type == INS_GRANULAIRE && !memClouds[t][slot]) {
+        memClouds[t][slot].reset(new CloudsIns());
+        memClouds[t][slot]->init();
+        cloudsIns[t][slot].store(memClouds[t][slot].get(), std::memory_order_release);
+    }
+    for (int k = 0; k < NB_PARAMS_INSERT; ++k) insP[t][slot][k].store(std::clamp(p[k], 0.f, 1.f));
+    insType[t][slot].store(type);
+}
+
 void Moteur::copierDepuis(Moteur& src) {
     std::lock_guard<std::mutex> l(src.verrou);
     for (int p = 0; p < NB_PADS; ++p) {
@@ -245,8 +261,9 @@ void Moteur::copierDepuis(Moteur& src) {
         delTrack[t].store(src.delTrack[t].load());
         synth.copierParams(src.synth);
         for (int k = 0; k < NB_INSERTS; ++k) {
-            insType[t][k].store(src.insType[t][k].load());
-            for (int j = 0; j < 4; ++j) insP[t][k][j].store(src.insP[t][k][j].load());
+            float pp[NB_PARAMS_INSERT];
+            for (int j = 0; j < NB_PARAMS_INSERT; ++j) pp[j] = src.insP[t][k][j].load();
+            reglerInsert(t, k, src.insType[t][k].load(), pp);  // alloue aussi la mémoire des effets à retard
         }
         velTrack[t].store(src.velTrack[t].load());
         soloPads[t].store(src.soloPads[t].load());
@@ -831,6 +848,14 @@ void Moteur::mixer(float* out, float* rev, float* del, int n, float fs) {
         for (int t = 0; t < NB_TRACKS; ++t) bus[t] = busTrack[t];
         synth.rendre(bus, trackSonne, n, fs);
     }
+    // Niveau de chaque track avant ses inserts : clé des sidechains.
+    const float* clesPtr[NB_TRACKS];
+    for (int t = 0; t < NB_TRACKS; ++t) {
+        for (int i = 0; i < n; ++i) cles[t][i] = std::max(std::fabs(busTrack[t][2 * i]), std::fabs(busTrack[t][2 * i + 1]));
+        clesPtr[t] = cles[t];
+    }
+    const Sequence* seqTempo = seqCourante();
+    const float bpmIns = (float)std::clamp(seqTempo ? (double)seqTempo->bpm : 120.0, 20.0, 300.0);
     // Bus des tracks : inserts, puis volume, balance et envois de la track (après les inserts).
     for (int t = 0; t < NB_TRACKS; ++t) {
         bool inserts = false;
@@ -841,9 +866,16 @@ void Moteur::mixer(float* out, float* rev, float* del, int n, float fs) {
         for (int k = 0; k < NB_INSERTS; ++k) {
             const int type = insType[t][k].load(std::memory_order_relaxed);
             if (type == 0) { etatsIns[t][k].type = -1; continue; }
-            float p[4];
-            for (int j = 0; j < 4; ++j) p[j] = insP[t][k][j].load(std::memory_order_relaxed);
-            traiterInsert(etatsIns[t][k], type, p, b, n, fs);
+            float p[NB_PARAMS_INSERT];
+            for (int j = 0; j < NB_PARAMS_INSERT; ++j) p[j] = insP[t][k][j].load(std::memory_order_relaxed);
+            CtxInsert ctx;
+            ctx.ligne = ligneIns[t][k].load(std::memory_order_acquire);
+            ctx.taille = TAILLE_LIGNE;
+            ctx.clouds = cloudsIns[t][k].load(std::memory_order_acquire);
+            ctx.cles = clesPtr;
+            ctx.piste = t;
+            ctx.bpm = bpmIns;
+            traiterInsert(etatsIns[t][k], type, p, b, n, fs, ctx);
         }
         const float g = gainTrack[t].load(), bal = std::clamp(panTrack[t].load(), -1.f, 1.f);
         const float gG = g * (bal > 0.f ? 1.f - bal : 1.f), gD = g * (bal < 0.f ? 1.f + bal : 1.f);
