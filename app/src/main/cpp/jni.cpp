@@ -192,6 +192,9 @@ JNIEXPORT void JNICALL FN(resampleArmer)(JNIEnv*, jobject, jint secondes, jboole
     { auto l = gSortie.frequence(); if (l > 0) fs = (float)l; }
     gMoteur.resampleArmer((int)(secondes * fs), auPlay);
 }
+JNIEXPORT void JNICALL FN(decompte)(JNIEnv*, jobject, jint temps, jfloat bpm) { gMoteur.decompte(temps, bpm); }
+JNIEXPORT jint JNICALL FN(decompteRestant)(JNIEnv*, jobject) { return gMoteur.decompteRestant(); }
+JNIEXPORT jboolean JNICALL FN(decompteFini)(JNIEnv*, jobject) { return gMoteur.decompteFini(); }
 JNIEXPORT void JNICALL FN(resampleStop)(JNIEnv*, jobject) { gMoteur.resampleStop(); }
 JNIEXPORT jfloatArray JNICALL FN(resampleEtat)(JNIEnv* env, jobject) {
     return versJava(env, {(float)gMoteur.resampleEtat(), (float)gMoteur.resampleImages(), gMoteur.resampleFs(), gMoteur.resampleCrete()});

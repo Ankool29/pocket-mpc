@@ -66,6 +66,10 @@ object Moteur {
     /** Rééchantillonnage de la sortie : armer (tout de suite ou au PLAY), arrêter, état [état, images, fréquence, crête], lire. */
     external fun resampleArmer(secondes: Int, auPlay: Boolean)
     external fun resampleStop()
+    /** Décompte du Sampler : [temps] clics au tempo [bpm] (0 = annuler), temps restants, départ atteint. */
+    external fun decompte(temps: Int, bpm: Float)
+    external fun decompteRestant(): Int
+    external fun decompteFini(): Boolean
     external fun resampleEtat(): FloatArray
     external fun resampleLire(): FloatArray
     /** Retour d'entrée : son stéréo entrelacé envoyé vers la sortie. */

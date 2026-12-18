@@ -513,6 +513,13 @@ void Moteur::traiterEvenements(float fs) {
                 for (auto& v : voix)
                     if (v.active && v.pad == e.pad) v.active = false;
                 break;
+            case DECOMPTE:
+                compteActif = e.pad > 0;
+                compteTotal = compteRestant = std::max(0, e.pad);
+                compteAttente = 0.0;
+                compteIntervalle = fs * 60.0 / std::clamp((double)e.valeur, 20.0, 300.0);
+                compteAffiche.store(compteActif ? compteTotal : 0);
+                break;
             case TOUT_COUPER:
                 synth.toutRelacher();
                 for (auto& v : voix)
@@ -935,8 +942,28 @@ void Moteur::mixerMonitor(float* out, int n) {
     monLec.store(lec + (uint32_t)k, std::memory_order_release);
 }
 
+// Clics du décompte (premier temps de chaque mesure plus fort), puis signal de départ un temps après le dernier.
+void Moteur::avancerDecompte(int n, float fs) {
+    if (!compteActif) return;
+    if (compteAttente <= 0.0) {
+        if (compteRestant > 0) {
+            const bool fort = (compteTotal - compteRestant) % 4 == 0;
+            lancerVoix(fort ? clicFort.get() : clicFaible.get(), -1, 0.6f, 0.f, 0.f, 0.f, 1.f, fs);
+            compteAffiche.store(compteRestant);
+            --compteRestant;
+            compteAttente += compteIntervalle;
+        } else {
+            compteActif = false;
+            compteAffiche.store(0);
+            compteFini.store(true);
+        }
+    }
+    compteAttente -= n;
+}
+
 void Moteur::rendre(float* out, int n, float fs) {
     traiterEvenements(fs);
+    avancerDecompte(n, fs);
     std::fill(out, out + 2 * n, 0.f);
     int fait = 0;
     while (fait < n) {

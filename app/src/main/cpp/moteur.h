@@ -74,7 +74,7 @@ enum Param { DEBUT = 0, FIN, VOLUME, PAN, ACCORD, MODE, FILTRE, RESO, ENV_REV, E
              NB_PARAMS = COUCHE_BASE + 12 };
 constexpr int NB_COUCHES = 3;  // couches en plus du son du pad
 enum ParamFx { REV_TAILLE = 0, REV_AMORTI, DEL_TICKS, DEL_RETOUR, VOLUME_GENERAL, NB_FX };
-enum TypeEvt { JOUER = 0, RELACHER, COUPER_PAD, TOUT_COUPER, DEMARRER, ARRETER, REPEAT_DEBUT, REPEAT_FIN, ECOUTER, VIDER_TOUT };
+enum TypeEvt { JOUER = 0, RELACHER, COUPER_PAD, TOUT_COUPER, DEMARRER, ARRETER, REPEAT_DEBUT, REPEAT_FIN, ECOUTER, VIDER_TOUT, DECOMPTE };
 
 struct Evenement {
     int type;
@@ -220,6 +220,10 @@ public:
     void arreterLecture();
     void definirEnregistrement(bool v) { enregistrement.store(v); }
     void definirMetronome(int mode) { metronome.store(mode); }
+    // Décompte du Sampler : [temps] clics au tempo [bpm] (0 = annuler).
+    void decompte(int temps, float bpm) { pousser({DECOMPTE, temps, bpm, -1.f, -1.f}); }
+    int decompteRestant() const { return compteAffiche.load(); }   // temps restants avant le départ (0 = aucun)
+    bool decompteFini() { return compteFini.exchange(false); }
     void definirRepeat(int grille) { repeatGrille.store(std::max(1, grille)); }
     // Arpégiateur : les notes tenues (voies de Note Repeat) sont jouées une par une.
     // mode 0 montant, 1 descendant, 2 montant-descendant, 3 aléatoire, 4 ordre joué ; durée = part de la grille.
@@ -300,6 +304,12 @@ private:
     std::shared_ptr<Echantillon> clicFort, clicFaible;
     std::shared_ptr<Echantillon> proprioEcoute;
     std::atomic<const Echantillon*> actifEcoute{nullptr};
+    std::atomic<int> compteAffiche{0};
+    std::atomic<bool> compteFini{false};
+    bool compteActif = false;
+    int compteRestant = 0, compteTotal = 0;
+    double compteAttente = 0.0, compteIntervalle = 0.0;
+    void avancerDecompte(int n, float fs);
     std::vector<float> resBuf;
     std::atomic<int> resEtat{0}, resImages{0};
     std::atomic<bool> resAuPlay{false}, resStop{false};

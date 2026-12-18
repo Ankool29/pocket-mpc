@@ -112,6 +112,16 @@ int main() {
       m.rendre(b, 256, 48000.f); float c2 = 0; for (float x : b) c2 = std::max(c2, std::fabs(x));
       VERIFIER(c > 0.3f && c <= 1.f && c2 < 1e-6f, "écoute de l'entrée : crête %.3f puis %.3f", c, c2); }
 
+    // 12. Décompte : 8 clics à 120 BPM puis départ un temps après le dernier (4 s en tout)
+    { Moteur m; float b[2 * 240]; m.decompte(8, 120.f); int clics = 0, fini = -1; bool avant = false;
+      for (int i = 0; i < 1000 && fini < 0; i++) {
+          m.rendre(b, 240, 48000.f); float c = 0; for (float x : b) c = std::max(c, std::fabs(x));
+          const bool son = c > 0.05f; if (son && !avant) clics++; avant = son;
+          if (m.decompteFini()) fini = i;
+      }
+      const float sec = (fini + 1) * 240 / 48000.f;
+      VERIFIER(clics == 8 && sec > 3.95f && sec < 4.1f && m.decompteRestant() == 0, "décompte : %d clics, départ à %.2f s", clics, sec); }
+
     printf("\n%s (%d échec%s)\n", echecs ? "TESTS DU MOTEUR EN ÉCHEC" : "Tous les tests du moteur passent", echecs, echecs > 1 ? "s" : "");
     return echecs ? 1 : 0;
 }

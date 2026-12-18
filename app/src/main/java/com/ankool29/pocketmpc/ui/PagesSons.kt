@@ -145,6 +145,9 @@ internal fun PageSampler(projet: Projet, etat: EtatUi) {
     var canal by remember { mutableIntStateOf(0) }
     var monitoring by remember { mutableStateOf(false) }
     var occupe by remember { mutableStateOf(false) }
+    var avecDecompte by remember { mutableStateOf(false) }
+    var compte by remember { mutableIntStateOf(0) } // temps restants affichés (0 = pas de décompte)
+    var enDecompte by remember { mutableStateOf(false) }
     var resEtat by remember { mutableIntStateOf(0) }
     var resSec by remember { mutableStateOf(0f) }
     var resCrete by remember { mutableStateOf(0f) }
@@ -167,7 +170,19 @@ internal fun PageSampler(projet: Projet, etat: EtatUi) {
             delay(50)
         }
     }
-    DisposableEffect(Unit) { onDispose { rec.monitoring = false; rec.arreterEcoute(); Moteur.resampleStop(); Moteur.arreterEcoute() } }
+    // Décompte : le moteur joue les clics, on affiche le compte à rebours puis on lance la prise.
+    LaunchedEffect(enDecompte) {
+        while (enDecompte) {
+            compte = Moteur.decompteRestant()
+            if (Moteur.decompteFini()) {
+                enDecompte = false
+                compte = 0
+                if (resample) { resCrete = 0f; Moteur.resampleArmer(maxS, false) } else rec.armer(0f, maxS)
+            }
+            delay(15)
+        }
+    }
+    DisposableEffect(Unit) { onDispose { Moteur.decompte(0, 120f); rec.monitoring = false; rec.arreterEcoute(); Moteur.resampleStop(); Moteur.arreterEcoute() } }
     val pad = projet.padChoisi(etat)
     val seuilLin = Math.pow(10.0, seuilDb / 20.0).toFloat()
 
@@ -229,6 +244,19 @@ internal fun PageSampler(projet: Projet, etat: EtatUi) {
         for (s in listOf(5, 10, 30, 60, 120)) Choix("$s s", maxS == s, Modifier.weight(1f), taille = 12) { maxS = s }
     }
 
+    if (!resample || !auPlay) Choix("Décompte de 2 mesures avant la prise", avecDecompte, Modifier.fillMaxWidth(), taille = 13) { avecDecompte = !avecDecompte }
+
+    // ----- Compte à rebours (grand, au centre)
+    if (enDecompte) {
+        val mesure = if (compte > 4) 1 else 2
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Couleurs.AccentClair).padding(vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(if (compte > 0) "$compte" else "…", color = Couleurs.Accent, fontSize = 64.sp, fontWeight = FontWeight.Bold, lineHeight = 66.sp)
+            Text("Mesure $mesure / 2 · ${projet.sequence.bpm.roundToInt()} BPM", color = Couleurs.Texte2, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        }
+        Bouton("Annuler le décompte", Modifier.fillMaxWidth()) { Moteur.decompte(0, 120f); enDecompte = false; compte = 0 }
+        return
+    }
+
     // ----- État et commande principale
     val enCours = if (resample) resEtat == 1 || resEtat == 2 else rec.etat == Enregistreur.ARME || rec.etat == Enregistreur.ENREGISTRE
     val (texte, couleur) = when {
@@ -243,7 +271,8 @@ internal fun PageSampler(projet: Projet, etat: EtatUi) {
     when {
         enCours -> Bouton("■ STOP", Modifier.fillMaxWidth().height(48.dp), couleur = Couleurs.Texte) { if (resample) Moteur.resampleStop() else rec.stop() }
         rec.etat != Enregistreur.FINI -> Bouton("● ARMER", Modifier.fillMaxWidth().height(48.dp), couleur = Couleurs.Rec) {
-            if (resample) { resCrete = 0f; Moteur.resampleArmer(maxS, auPlay) } else rec.armer(if (avecSeuil) seuilLin else 0f, maxS)
+            if (avecDecompte && (!resample || !auPlay)) { Moteur.decompte(8, projet.sequence.bpm); compte = 8; enDecompte = true }
+            else if (resample) { resCrete = 0f; Moteur.resampleArmer(maxS, auPlay) } else rec.armer(if (avecSeuil) seuilLin else 0f, maxS)
         }
         else -> rec.resultat?.let { brut -> EditionPrise(projet, etat, rec, brut, if (avecSeuil && !resample) seuilLin * 0.5f else 0.003f, pad, occupe, { occupe = it }, scope) }
     }
