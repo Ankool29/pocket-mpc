@@ -149,7 +149,7 @@ internal fun PageSampler(projet: Projet, etat: EtatUi) {
 
     if (!permis) {
         Aide("Le Sampler a besoin du micro pour enregistrer (micro du téléphone ou interface audio USB).")
-        Bouton("Autoriser le micro", Modifier.fillMaxWidth(), couleur = Couleurs.RougeSombre) { demande.launch(Manifest.permission.RECORD_AUDIO) }
+        Bouton("Autoriser le micro", Modifier.fillMaxWidth(), couleur = Couleurs.RecSombre) { demande.launch(Manifest.permission.RECORD_AUDIO) }
         return
     }
     rec.erreur?.let { Aide("Erreur : $it") }
@@ -160,17 +160,17 @@ internal fun PageSampler(projet: Projet, etat: EtatUi) {
     }
     // Vumètre d'entrée avec le seuil
     val db = if (rec.niveau < 1e-5f) -80f else (20 * log10(rec.niveau)).coerceAtLeast(-80f)
-    Canvas(Modifier.fillMaxWidth().height(40.dp).clip(RoundedCornerShape(8.dp)).background(Color.Black)) {
+    Canvas(Modifier.fillMaxWidth().height(40.dp).clip(RoundedCornerShape(8.dp)).background(Couleurs.Ecran)) {
         val w = size.width
         fun x(d: Float) = ((d + 60f) / 60f).coerceIn(0f, 1f) * w
         val segs = 30
         for (k in 0 until segs) {
             val d = -60f + 60f * k / segs
             val allume = db >= d
-            val c = when { d > -6f -> Couleurs.Rouge; d > -18f -> Couleurs.Jaune; else -> Couleurs.Vert }
+            val c = when { d > -6f -> Couleurs.Rec; d > -18f -> Couleurs.Jaune; else -> Couleurs.Vert }
             drawRect(if (allume) c else c.copy(alpha = 0.15f), Offset(x(d) + 1f, 6f), Size(w / segs - 2f, size.height - 12f))
         }
-        if (avecSeuil) drawLine(Color.White, Offset(x(seuilDb), 0f), Offset(x(seuilDb), size.height), 4f)
+        if (avecSeuil) drawLine(Couleurs.Texte, Offset(x(seuilDb), 0f), Offset(x(seuilDb), size.height), 4f)
     }
     Text("Entrée : ${if (db <= -79f) "-∞" else "%.0f".format(db)} dB", color = Couleurs.Texte2, fontSize = 13.sp)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -186,14 +186,14 @@ internal fun PageSampler(projet: Projet, etat: EtatUi) {
     // État et commande principale
     val (texte, couleur) = when (rec.etat) {
         Enregistreur.ARME -> "EN ATTENTE DU SEUIL…" to Couleurs.Jaune
-        Enregistreur.ENREGISTRE -> "● ENREGISTREMENT  %.1f s".format(rec.secondes) to Couleurs.Rouge
+        Enregistreur.ENREGISTRE -> "● ENREGISTREMENT  %.1f s".format(rec.secondes) to Couleurs.Rec
         Enregistreur.FINI -> "Enregistré : %.1f s".format(rec.secondes) to Couleurs.Vert
         else -> "Prêt · destination ${Projet.nomPad(pad)}" to Couleurs.Texte2
     }
     Text(texte, color = couleur, fontSize = 18.sp, fontWeight = FontWeight.Bold)
     when (rec.etat) {
-        Enregistreur.ARRETE -> Bouton("● ARMER", Modifier.fillMaxWidth().height(64.dp), couleur = Couleurs.Rouge) { rec.armer(if (avecSeuil) seuilLin else 0f, maxS) }
-        Enregistreur.ARME, Enregistreur.ENREGISTRE -> Bouton("■ STOP", Modifier.fillMaxWidth().height(64.dp), couleur = Couleurs.RougeSombre) { rec.stop() }
+        Enregistreur.ARRETE -> Bouton("● ARMER", Modifier.fillMaxWidth().height(52.dp), couleur = Couleurs.Rec) { rec.armer(if (avecSeuil) seuilLin else 0f, maxS) }
+        Enregistreur.ARME, Enregistreur.ENREGISTRE -> Bouton("■ STOP", Modifier.fillMaxWidth().height(52.dp), couleur = Couleurs.RougeSombre) { rec.stop() }
         else -> {
             val brut = rec.resultat
             if (brut != null) {
@@ -212,7 +212,7 @@ internal fun PageSampler(projet: Projet, etat: EtatUi) {
                     Bouton("▶ Écouter", Modifier.weight(1f)) { Moteur.ecouter(d, Enregistreur.FREQ.toFloat()) }
                     Bouton("Recommencer", Modifier.weight(1f)) { Moteur.arreterEcoute(); rec.recommencer() }
                 }
-                Bouton(if (occupe) "…" else "GARDER → ${Projet.nomPad(pad)}", Modifier.fillMaxWidth().height(60.dp), couleur = Couleurs.Rouge, active = !occupe) {
+                Bouton(if (occupe) "…" else "GARDER → ${Projet.nomPad(pad)}", Modifier.fillMaxWidth().height(48.dp), couleur = Couleurs.Rouge, active = !occupe) {
                     occupe = true
                     scope.launch {
                         val nom = projet.nomSample()
@@ -244,7 +244,7 @@ internal fun ApercuDonnees(d: FloatArray) {
             m
         }
     }
-    Canvas(Modifier.fillMaxWidth().height(90.dp).clip(RoundedCornerShape(8.dp)).background(Color.Black)) {
+    Canvas(Modifier.fillMaxWidth().height(90.dp).clip(RoundedCornerShape(8.dp)).background(Couleurs.Ecran)) {
         val w = size.width / pics.size
         val mid = size.height / 2
         pics.forEachIndexed { k, p -> drawLine(Couleurs.Jaune, Offset(k * w, mid - p * mid), Offset(k * w, mid + p * mid), maxOf(1f, w * 0.8f)) }
@@ -383,12 +383,12 @@ internal fun BarreBrowser(projet: Projet, etat: EtatUi) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Bouton("▶", Modifier.width(56.dp).height(56.dp), active = b.choisi != null) { b.choisi?.let { ecouterFichier(ctx, b, scope, it.uri) } }
-        Choix("AUTO", b.auto, Modifier.height(56.dp), taille = 13) { b.auto = !b.auto }
-        Choix("PAD +1", b.suivant, Modifier.height(56.dp), taille = 13) { b.suivant = !b.suivant }
+        Bouton("▶", Modifier.width(56.dp).height(46.dp), active = b.choisi != null) { b.choisi?.let { ecouterFichier(ctx, b, scope, it.uri) } }
+        Choix("AUTO", b.auto, Modifier.height(46.dp), taille = 13) { b.auto = !b.auto }
+        Choix("PAD +1", b.suivant, Modifier.height(46.dp), taille = 13) { b.suivant = !b.suivant }
         Bouton(
             if (b.occupe) "Chargement…" else "CHARGER → ${Projet.nomPad(projet.padChoisi(etat))}" + if (b.couche >= 0) " · C${b.couche + 2}" else "",
-            Modifier.weight(1f).height(56.dp), couleur = Couleurs.Rouge, active = b.choisi != null && !b.occupe,
+            Modifier.weight(1f).height(46.dp), couleur = Couleurs.Rouge, active = b.choisi != null && !b.occupe,
         ) { b.choisi?.let { chargerFichierBrowser(ctx, projet, etat, scope, it.uri) } }
     }
 }
@@ -401,15 +401,15 @@ internal fun PageTempo(projet: Projet) {
     val s = projet.sequence
     val taps = remember { mutableListOf<Long>() }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Bouton("−", Modifier.width(64.dp).height(64.dp)) { projet.modifierSequence { bpm = (bpm - 1).coerceAtLeast(40f) } }
+        Bouton("−", Modifier.width(64.dp).height(52.dp)) { projet.modifierSequence { bpm = (bpm - 1).coerceAtLeast(40f) } }
         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
             Text("${s.bpm.roundToInt()}", color = Couleurs.Cyan, fontSize = 52.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
             Text("BPM · ${projet.nomSequence(projet.seqCourante)}", color = Couleurs.Texte2, fontSize = 14.sp)
         }
-        Bouton("+", Modifier.width(64.dp).height(64.dp)) { projet.modifierSequence { bpm = (bpm + 1).coerceAtMost(240f) } }
+        Bouton("+", Modifier.width(64.dp).height(52.dp)) { projet.modifierSequence { bpm = (bpm + 1).coerceAtMost(240f) } }
     }
     Reglage("Tempo", s.bpm, 40f..240f, "${s.bpm.roundToInt()} BPM", 120f, entier = true) { v -> projet.modifierSequence { bpm = v } }
-    Bouton("TAP TEMPO", Modifier.fillMaxWidth().height(64.dp), couleur = Couleurs.RougeSombre) {
+    Bouton("TAP TEMPO", Modifier.fillMaxWidth().height(52.dp), couleur = Couleurs.RougeSombre) {
         val maintenant = System.nanoTime()
         if (taps.isNotEmpty() && maintenant - taps.last() > 2_000_000_000L) taps.clear()
         taps.add(maintenant)
@@ -439,7 +439,7 @@ internal fun PageTempo(projet: Projet) {
 @Composable
 internal fun FormeOnde(pad: Int, version: Int, debut: Float, fin: Float, marqueurs: List<Float>, gestes: Modifier) {
     val pics = remember(pad, version) { Moteur.apercu(pad, 300) }
-    Canvas(Modifier.fillMaxWidth().height(140.dp).clip(RoundedCornerShape(8.dp)).background(Color.Black).then(gestes)) {
+    Canvas(Modifier.fillMaxWidth().height(140.dp).clip(RoundedCornerShape(8.dp)).background(Couleurs.Ecran).then(gestes)) {
         val n = pics.size / 2
         if (n == 0) return@Canvas
         val w = size.width
@@ -450,8 +450,8 @@ internal fun FormeOnde(pad: Int, version: Int, debut: Float, fin: Float, marqueu
             val x = i * largeur + largeur / 2
             drawLine(Couleurs.Onde, Offset(x, milieu - pics[2 * i + 1] * milieu * 0.95f), Offset(x, milieu - pics[2 * i] * milieu * 0.95f + 1f), maxOf(1f, largeur * 0.8f))
         }
-        drawRect(Color.Black.copy(alpha = 0.6f), Offset.Zero, Size(debut * w, h))
-        drawRect(Color.Black.copy(alpha = 0.6f), Offset(fin * w, 0f), Size((1f - fin) * w, h))
+        drawRect(Couleurs.Voile, Offset.Zero, Size(debut * w, h))
+        drawRect(Couleurs.Voile, Offset(fin * w, 0f), Size((1f - fin) * w, h))
         for (m in marqueurs) drawLine(Color(0xFFFFD54F), Offset(m * w, 0f), Offset(m * w, h), 3f)
         drawLine(Couleurs.Vert, Offset(debut * w, 0f), Offset(debut * w, h), 6f)
         drawLine(Couleurs.Rouge, Offset(fin * w, 0f), Offset(fin * w, h), 6f)

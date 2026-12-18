@@ -289,7 +289,7 @@ internal fun PageSequenceurOxi(projet: Projet, etat: EtatUi) {
     Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         // ===== Colonne de gauche : mini écran, transport, pages, rangées, fenêtres
         Column(Modifier.width(132.dp).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(Color.Black).padding(horizontal = 6.dp, vertical = 4.dp)) {
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(Couleurs.Ecran).padding(horizontal = 6.dp, vertical = 4.dp)) {
                 Text((if (kg) "${tr.nom} ${MODES_OXI[mode]}" else "${tr.nom} MULTI"), color = Couleurs.Cyan, fontSize = 11.sp, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis, lineHeight = 14.sp)
                 Text(
                     when {
@@ -304,16 +304,16 @@ internal fun PageSequenceurOxi(projet: Projet, etat: EtatUi) {
             }
             val rang = Modifier.fillMaxWidth().weight(1f)
             @Composable
-            fun RowScope.B(nom: String, actif: Boolean = false, couleur: Color = Color(0xFF2A2B30), onClick: () -> Unit) {
+            fun RowScope.B(nom: String, actif: Boolean = false, couleur: Color = Couleurs.Pad, onClick: () -> Unit) {
                 Box(
                     Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(6.dp)).background(if (actif) Couleurs.Cyan.copy(alpha = 0.4f) else couleur)
-                        .border(1.dp, Color(0xFF45464C), RoundedCornerShape(6.dp)).clickable { onClick() },
+                        .border(1.dp, Couleurs.Bord, RoundedCornerShape(6.dp)).clickable { onClick() },
                     contentAlignment = Alignment.Center,
                 ) { Text(nom, color = Couleurs.Texte, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1) }
             }
             Row(rang, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                B("●", etat.enregistrement, if (etat.enregistrement) Couleurs.Rouge else Color(0xFF2A2B30)) { actionRec(projet, etat) }
-                B("▶", etat.lecture, if (etat.lecture) Couleurs.Vert else Color(0xFF2A2B30)) { actionPlay(etat) }
+                B("●", etat.enregistrement, if (etat.enregistrement) Couleurs.Rec else Couleurs.Pad) { actionRec(projet, etat) }
+                B("▶", etat.lecture, if (etat.lecture) Couleurs.Vert else Couleurs.Pad) { actionPlay(etat) }
                 B("■") { actionStop(etat) }
             }
             Row(rang, horizontalArrangement = Arrangement.spacedBy(4.dp)) { for (p in 0..1) B("${(p + 1) * 16}", o.page == p) { o.page = p } }
@@ -336,8 +336,8 @@ internal fun PageSequenceurOxi(projet: Projet, etat: EtatUi) {
                 val tri = projet.tracks[i]
                 Box(
                     Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(5.dp))
-                        .background(if (!tri.active) Color(0xFF151517) else if (i == t) Couleurs.Cyan.copy(alpha = 0.45f) else Color(0xFF2A2B30))
-                        .border(1.dp, if (tri.mute) Couleurs.Jaune else Color(0xFF45464C), RoundedCornerShape(5.dp))
+                        .background(if (!tri.active) Couleurs.PadVide else if (i == t) Couleurs.Cyan.copy(alpha = 0.45f) else Couleurs.Pad)
+                        .border(1.dp, if (tri.mute) Couleurs.Jaune else Couleurs.Bord, RoundedCornerShape(5.dp))
                         .clickable(enabled = tri.active) { projet.trackActive = i; o.choisi = null; o.rangee = 0; o.lier = false },
                     contentAlignment = Alignment.Center,
                 ) { Text("${i + 1}", color = if (tri.active) Couleurs.Texte else Couleurs.Texte2.copy(alpha = 0.3f), fontSize = 13.sp, fontWeight = FontWeight.Bold) }
@@ -415,9 +415,9 @@ internal fun PageSequenceurOxi(projet: Projet, etat: EtatUi) {
                     val x = c * w
                     val y = r * h
                     val dans = step < l.n
-                    val fond = when { !dans -> Color(0xFF111113); tonique -> Color(0xFF1E3330); c % 4 == 0 -> Color(0xFF2C2D33); else -> Color(0xFF202125) }
+                    val fond = when { !dans -> Color(0xFFE4E4E0); tonique -> Couleurs.AccentClair; c % 4 == 0 -> Color(0xFFF1F1EE); else -> Couleurs.Pad }
                     drawRect(fond, Offset(x + 2f, y + 2f), Size(w - 4f, h - 4f))
-                    if (r == o.rangee && dans) drawRect(if (mode == 0) Couleurs.Cyan.copy(alpha = 0.7f) else Color(0xFF55565C), Offset(x + 2f, y + 2f), Size(w - 4f, h - 4f), style = Stroke(if (mode == 0) 2.5f else 1.5f))
+                    if (r == o.rangee && dans) drawRect(if (mode == 0) Couleurs.Cyan.copy(alpha = 0.7f) else Couleurs.Texte2, Offset(x + 2f, y + 2f), Size(w - 4f, h - 4f), style = Stroke(if (mode == 0) 2.5f else 1.5f))
                     val ici = if (dans) notesR.filter { pasDe(it.tick, l.pas) == step } else emptyList()
                     val liee = notesR.any { n -> val st = pasDe(n.tick, l.pas); st < step && st + (n.longueur + l.pas / 2) / l.pas > step && (mode == 0 || mode == 3 || kotlin.math.abs(n.accord - acc) < 0.01f) }
                     if (liee && ici.isEmpty()) drawRect((if (kg) Couleurs.Cyan else Couleurs.Rouge).copy(alpha = 0.3f), Offset(x, y + h * 0.3f), Size(w, h * 0.4f))
@@ -439,7 +439,7 @@ internal fun PageSequenceurOxi(projet: Projet, etat: EtatUi) {
                         val k = Math.floorDiv(etat.posAbs - etat.origine, l.pas.toLong()); val nn = l.n.toLong()
                         when (l.sens) { 0 -> Math.floorMod(k, nn).toInt(); 1 -> (nn - 1 - Math.floorMod(k, nn)).toInt(); 2 -> { val cc = maxOf(1L, 2 * nn - 2); val r2 = Math.floorMod(k, cc); (if (r2 < nn) r2 else cc - r2).toInt() }; else -> -1 }
                     }
-                    if (stepJoue in (o.page * 16) until (o.page * 16 + 16)) drawRect(Color.White.copy(alpha = 0.22f), Offset((stepJoue - o.page * 16) * w, r * h), Size(w, h))
+                    if (stepJoue in (o.page * 16) until (o.page * 16 + 16)) drawRect(Couleurs.Texte.copy(alpha = 0.12f), Offset((stepJoue - o.page * 16) * w, r * h), Size(w, h))
                 }
             }
         }
@@ -449,7 +449,7 @@ internal fun PageSequenceurOxi(projet: Projet, etat: EtatUi) {
     if (o.fenetre != 0) {
         Dialog(onDismissRequest = { o.fenetre = 0; o.choisi = null }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
             Column(
-                Modifier.width(600.dp).heightIn(max = 360.dp).clip(RoundedCornerShape(14.dp)).background(Color(0xFF1C1D21)).border(1.dp, Color(0xFF45464C), RoundedCornerShape(14.dp))
+                Modifier.width(600.dp).heightIn(max = 360.dp).clip(RoundedCornerShape(14.dp)).background(Couleurs.Panneau).border(1.dp, Couleurs.Bord, RoundedCornerShape(14.dp))
                     .verticalScroll(rememberScrollState()).padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -608,10 +608,10 @@ internal fun EncodeurOxi(nom: String, angle: Float, allume: Boolean, debut: () -
             },
         ) {
             val r = size.minDimension / 2f
-            drawCircle(if (allume) Couleurs.Cyan else Color(0xFF3A3B40), r)
-            drawCircle(Color(0xFF1B1C20), r - 4f)
+            drawCircle(if (allume) Couleurs.Cyan else Couleurs.Bord, r)
+            drawCircle(Couleurs.Pad, r - 4f)
             val a = Math.toRadians(angle.toDouble() - 90.0)
-            drawLine(Color.White, center, center + Offset((r * 0.75f * kotlin.math.cos(a)).toFloat(), (r * 0.75f * kotlin.math.sin(a)).toFloat()), 4f, StrokeCap.Round)
+            drawLine(Couleurs.Texte, center, center + Offset((r * 0.75f * kotlin.math.cos(a)).toFloat(), (r * 0.75f * kotlin.math.sin(a)).toFloat()), 4f, StrokeCap.Round)
         }
         Text(nom, color = if (allume) Couleurs.Cyan else Couleurs.Texte2, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1, lineHeight = 11.sp)
     }

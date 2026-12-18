@@ -137,8 +137,8 @@ internal fun PageMixer(projet: Projet, etat: EtatUi) {
             val choisie = t == projet.trackActive
             val forme = RoundedCornerShape(10.dp)
             Column(
-                Modifier.width(88.dp).height(420.dp).clip(forme).background(if (choisie) Color(0xFF26262C) else Couleurs.Pad)
-                    .border(2.dp, if (choisie) Color.White else Couleurs.Bord, forme).padding(6.dp),
+                Modifier.width(88.dp).height(420.dp).clip(forme).background(if (choisie) Couleurs.AccentClair else Couleurs.Pad)
+                    .border(2.dp, if (choisie) Couleurs.Accent else Couleurs.Bord, forme).padding(6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 // En-tête : touche pour rendre la track active

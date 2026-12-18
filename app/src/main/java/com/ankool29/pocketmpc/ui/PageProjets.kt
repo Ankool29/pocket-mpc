@@ -171,7 +171,7 @@ internal fun PageProjets(projet: Projet) {
         }
     }
 
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color.Black).padding(12.dp)) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Couleurs.Ecran).padding(12.dp)) {
         Text("PROJET OUVERT", color = Couleurs.Texte2, fontSize = 12.sp, fontWeight = FontWeight.Bold)
         Text(projet.nom, color = Couleurs.Cyan, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text("Enregistré tout seul en quittant l'app et en changeant de projet.", color = Couleurs.Texte2, fontSize = 12.sp)

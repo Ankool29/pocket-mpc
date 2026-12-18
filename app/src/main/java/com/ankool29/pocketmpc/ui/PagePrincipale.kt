@@ -242,7 +242,7 @@ internal fun BarreHaut(projet: Projet, etat: EtatUi) {
                     t < 0 -> "– – –"
                     else -> "%d.%d.%02d".format(t / Quantif.TICKS_MESURE + 1, t % Quantif.TICKS_MESURE / Quantif.PPQN + 1, t % Quantif.PPQN)
                 },
-                color = if (etat.enregistrement) Couleurs.Rouge else if (etat.lecture) Couleurs.Vert else Couleurs.Texte,
+                color = if (etat.enregistrement) Couleurs.Rec else if (etat.lecture) Couleurs.Vert else Couleurs.Texte,
                 fontSize = 24.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace,
             )
             Text(
@@ -289,7 +289,7 @@ internal fun ApercuPad(projet: Projet, etat: EtatUi) {
     val v = projet.version
     if (projet.pads[pad].source == null) {
         Box(
-            Modifier.fillMaxWidth().height(90.dp).clip(RoundedCornerShape(8.dp)).background(Color.Black).clickable { etat.page = Page.PAD_EDIT },
+            Modifier.fillMaxWidth().height(90.dp).clip(RoundedCornerShape(8.dp)).background(Couleurs.Ecran).clickable { etat.page = Page.PAD_EDIT },
             contentAlignment = Alignment.Center,
         ) { Text("Pad vide · touche pour charger un son", color = Couleurs.Texte2, fontSize = 15.sp) }
         return
@@ -323,7 +323,7 @@ internal fun LigneTemps(projet: Projet, etat: EtatUi) {
         s.longueursTracks[t] > 0 -> Math.floorMod(etat.posAbs, l.toLong())
         else -> etat.tick
     }
-    Canvas(Modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(8.dp)).background(Color.Black).clickable { etat.page = Page.GRILLE }) {
+    Canvas(Modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(8.dp)).background(Couleurs.Ecran).clickable { etat.page = Page.GRILLE }) {
         val w = size.width
         val h = size.height
         var temps = 0
@@ -497,7 +497,7 @@ internal fun FaderVumetre(volume: Float, niveau: Float, modifier: Modifier, onCh
                 val segments = 24
                 for (k in 0 until (frac * segments).toInt()) {
                     val couleur = when {
-                        k >= segments - 2 -> Couleurs.Rouge
+                        k >= segments - 2 -> Couleurs.Rec
                         k >= segments - 6 -> Color(0xFFE0C020)
                         else -> Couleurs.Vert
                     }
@@ -581,7 +581,7 @@ internal fun DialogueTrack(projet: Projet, fermer: () -> Unit) {
 @Composable
 internal fun Transport(projet: Projet, etat: EtatUi) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Bouton("● REC", Modifier.weight(1f).height(60.dp), couleur = if (etat.enregistrement) Couleurs.Rouge else Couleurs.Pad, active = !projet.modeSong) {
+        Bouton("● REC", Modifier.weight(1f).height(48.dp), couleur = if (etat.enregistrement) Couleurs.Rec else Couleurs.Pad, active = !projet.modeSong) {
             val rec = !etat.enregistrement
             etat.enregistrement = rec
             Moteur.definirEnregistrement(rec)
@@ -593,13 +593,13 @@ internal fun Transport(projet: Projet, etat: EtatUi) {
                 }
             }
         }
-        Bouton("▶ PLAY", Modifier.weight(1f).height(60.dp), couleur = if (etat.lecture) Couleurs.Vert else Couleurs.Pad) {
+        Bouton("▶ PLAY", Modifier.weight(1f).height(48.dp), couleur = if (etat.lecture) Couleurs.Vert else Couleurs.Pad) {
             if (!etat.lecture) {
                 Moteur.demarrerLecture(false)
                 etat.lecture = true
             }
         }
-        Bouton("■ STOP", Modifier.weight(1f).height(60.dp)) {
+        Bouton("■ STOP", Modifier.weight(1f).height(48.dp)) {
             Moteur.arreterLecture()
             etat.lecture = false
             etat.enregistrement = false

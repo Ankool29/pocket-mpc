@@ -158,23 +158,23 @@ internal fun PageMod(projet: Projet, etat: EtatUi) {
 
     // Boîtier : aluminium sombre, SHIFT et écran OLED en haut, 4 x 4 encodeurs
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0xFF2C2D31)).border(1.dp, Color(0xFF45464C), RoundedCornerShape(14.dp)).padding(12.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Couleurs.Panneau).border(1.dp, Couleurs.Bord, RoundedCornerShape(14.dp)).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(
-                Modifier.size(58.dp).clip(CircleShape).background(if (shift) Couleurs.Rouge else Color(0xFF3B3C42)).clickable { shift = !shift },
+                Modifier.size(58.dp).clip(CircleShape).background(if (shift) Couleurs.Rouge else Couleurs.PadVide).clickable { shift = !shift },
                 contentAlignment = Alignment.Center,
-            ) { Text("SHIFT", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+            ) { Text("SHIFT", color = if (shift) Color.White else Couleurs.Texte, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
             val e = encs[dernier]
             val c = e.cibles.firstOrNull()
-            Column(Modifier.weight(1f).heightIn(min = 66.dp).clip(RoundedCornerShape(6.dp)).background(Color.Black).padding(horizontal = 8.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(Modifier.weight(1f).heightIn(min = 66.dp).clip(RoundedCornerShape(6.dp)).background(Couleurs.Ecran).padding(horizontal = 8.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("P${page + 1} · E${dernier + 1}", color = Couleurs.Cyan, fontSize = 13.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.weight(1f))
-                    if (etat.enregistrement && etat.lecture) Text("● REC", color = Couleurs.Rouge, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+                    if (etat.enregistrement && etat.lecture) Text("● REC", color = Couleurs.Rec, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
                     else if (shift) Text("ÉDITION", color = Couleurs.Jaune, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
                 }
-                Text(if (c == null) "— libre —" else Mod.nom(projet, c) + if (e.cibles.size > 1) " +${e.cibles.size - 1}" else "", color = Color.White, fontSize = 13.sp, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(if (c == null) "— libre —" else Mod.nom(projet, c) + if (e.cibles.size > 1) " +${e.cibles.size - 1}" else "", color = Couleurs.Texte, fontSize = 13.sp, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(if (c == null) "SHIFT + toucher : assigner" else Mod.texte(projet, c, Mod.lire(projet, c)), color = Couleurs.Jaune, fontSize = 13.sp, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
@@ -249,16 +249,16 @@ internal fun EncodeurE16(
             val r = d / 2f - trait
             val haut = Offset(size.width / 2f - r, size.height / 2f - r)
             val taille = Size(2 * r, 2 * r)
-            drawArc(Color(0xFF17181B), 135f, 270f, false, haut, taille, style = Stroke(trait, cap = StrokeCap.Round))
+            drawArc(Color(0xFFE4E4E0), 135f, 270f, false, haut, taille, style = Stroke(trait, cap = StrokeCap.Round))
             if (!e.vide()) drawArc(couleur, 135f, 270f * valeur, false, haut, taille, style = Stroke(trait, cap = StrokeCap.Round))
             val centre = Offset(size.width / 2f, size.height / 2f)
-            drawCircle(Color(0xFF111114), r - trait * 0.9f, centre)
-            drawCircle(if (edite) Couleurs.Jaune else Color(0xFF3A3B40), r - trait * 0.9f, centre, style = Stroke(2f))
+            drawCircle(Couleurs.Pad, r - trait * 0.9f, centre)
+            drawCircle(if (edite) Couleurs.Jaune else Couleurs.Bord, r - trait * 0.9f, centre, style = Stroke(2f))
             val ang = Math.toRadians((135.0 + 270.0 * valeur))
             val rr = r - trait * 1.6f
-            if (!e.vide()) drawLine(Color.White, centre + Offset((rr * 0.35f * cos(ang)).toFloat(), (rr * 0.35f * sin(ang)).toFloat()), centre + Offset((rr * cos(ang)).toFloat(), (rr * sin(ang)).toFloat()), 4f, StrokeCap.Round)
-            if (e.fin) drawCircle(Color.White, d * 0.05f, centre)
-            if (automatise) drawCircle(Couleurs.Rouge, d * 0.07f, Offset(size.width - d * 0.1f, d * 0.1f))
+            if (!e.vide()) drawLine(Couleurs.Texte, centre + Offset((rr * 0.35f * cos(ang)).toFloat(), (rr * 0.35f * sin(ang)).toFloat()), centre + Offset((rr * cos(ang)).toFloat(), (rr * sin(ang)).toFloat()), 4f, StrokeCap.Round)
+            if (e.fin) drawCircle(Couleurs.Texte, d * 0.05f, centre)
+            if (automatise) drawCircle(Couleurs.Rec, d * 0.07f, Offset(size.width - d * 0.1f, d * 0.1f))
         }
         Text(nom, color = if (e.vide()) Couleurs.Texte2 else Couleurs.Texte, fontSize = 10.sp, maxLines = 1, fontFamily = FontFamily.Monospace)
     }
@@ -273,7 +273,7 @@ internal fun EditeurEncodeur(projet: Projet, etat: EtatUi, page: Int, i: Int, se
             Text("ENCODEUR ${i + 1} · PAGE ${page + 1}", color = Couleurs.Texte, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f))
             Bouton("✓ Terminé", couleur = Couleurs.RougeSombre, taille = 13) { fermer() }
         }
-        Bouton(if (e.vide()) "LEARN : bouger un réglage pour l'assigner" else "LEARN : ajouter une cible", Modifier.fillMaxWidth().height(54.dp), couleur = Color(0xFF8A7A10)) {
+        Bouton(if (e.vide()) "LEARN : bouger un réglage pour l'assigner" else "LEARN : ajouter une cible", Modifier.fillMaxWidth().height(44.dp), couleur = Color(0xFF8A7A10)) {
             Mod.apprentissage = page to i
             fermer()
         }
@@ -281,7 +281,7 @@ internal fun EditeurEncodeur(projet: Projet, etat: EtatUi, page: Int, i: Int, se
         Titre("Couleur de l'anneau")
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Mod.COULEURS.forEachIndexed { k, c ->
-                Box(Modifier.weight(1f).height(34.dp).clip(RoundedCornerShape(8.dp)).background(Color(c)).border(3.dp, if (e.couleur == k) Color.White else Color.Transparent, RoundedCornerShape(8.dp)).clickable { e.couleur = k })
+                Box(Modifier.weight(1f).height(34.dp).clip(RoundedCornerShape(8.dp)).background(Color(c)).border(3.dp, if (e.couleur == k) Couleurs.Texte else Color.Transparent, RoundedCornerShape(8.dp)).clickable { e.couleur = k })
             }
         }
         Titre("Clic de l'encodeur")

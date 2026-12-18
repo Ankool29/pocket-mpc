@@ -138,7 +138,7 @@ internal fun FormeOndeZoom(pad: Int, version: Int, vue: Pair<Float, Float>, debu
     val vueActuelle by rememberUpdatedState(vue)
     val dep by rememberUpdatedState(deplacer)
     Canvas(
-        Modifier.fillMaxWidth().height(hauteur.dp).clip(RoundedCornerShape(8.dp)).background(Color.Black)
+        Modifier.fillMaxWidth().height(hauteur.dp).clip(RoundedCornerShape(8.dp)).background(Couleurs.Ecran)
             .pointerInput(pad, version) {
                 var poignee = 0
                 detectDragGestures(
@@ -170,8 +170,8 @@ internal fun FormeOndeZoom(pad: Int, version: Int, vue: Pair<Float, Float>, debu
         }
         val xs = x(debut)
         val xe = x(fin)
-        if (xs > 0f) drawRect(Color.Black.copy(alpha = 0.6f), Offset.Zero, Size(xs.coerceAtMost(w), h))
-        if (xe < w) drawRect(Color.Black.copy(alpha = 0.6f), Offset(xe.coerceAtLeast(0f), 0f), Size(w - xe.coerceAtLeast(0f), h))
+        if (xs > 0f) drawRect(Couleurs.Voile, Offset.Zero, Size(xs.coerceAtMost(w), h))
+        if (xe < w) drawRect(Couleurs.Voile, Offset(xe.coerceAtLeast(0f), 0f), Size(w - xe.coerceAtLeast(0f), h))
         // Marqueurs façon MPC : drapeau vert en haut (S), rouge en bas (E)
         drawLine(Couleurs.Vert, Offset(xs, 0f), Offset(xs, h), 4f)
         drawRect(Couleurs.Vert, Offset(xs, 0f), Size(36f, 36f))
@@ -183,7 +183,7 @@ internal fun FormeOndeZoom(pad: Int, version: Int, vue: Pair<Float, Float>, debu
 /** Dessin de l'enveloppe de volume (attaque, déclin, maintien, relâchement). */
 @Composable
 internal fun DessinEnveloppe(att: Float, dec: Float, sus: Float, rel: Float) {
-    Canvas(Modifier.fillMaxWidth().height(110.dp).clip(RoundedCornerShape(8.dp)).background(Color.Black).padding(8.dp)) {
+    Canvas(Modifier.fillMaxWidth().height(110.dp).clip(RoundedCornerShape(8.dp)).background(Couleurs.Ecran).padding(8.dp)) {
         val tenue = 0.4f
         val total = (att + dec + tenue + rel).coerceAtLeast(0.01f)
         val w = size.width
@@ -532,8 +532,8 @@ internal fun PagePadMix(projet: Projet, etat: EtatUi) {
             val choisi = etat.padLocal == i
             val forme = RoundedCornerShape(10.dp)
             Column(
-                Modifier.width(88.dp).height(400.dp).clip(forme).background(if (choisi) Color(0xFF26262C) else Couleurs.Pad)
-                    .border(2.dp, if (choisi) Color.White else Couleurs.Bord, forme).padding(6.dp),
+                Modifier.width(88.dp).height(400.dp).clip(forme).background(if (choisi) Couleurs.AccentClair else Couleurs.Pad)
+                    .border(2.dp, if (choisi) Couleurs.Accent else Couleurs.Bord, forme).padding(6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 // En-tête : touche pour choisir le pad (avec pré-écoute)

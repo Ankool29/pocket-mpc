@@ -27,6 +27,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -35,25 +36,33 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 
-/** Couleurs de l'écran de la MPC (OS 3) : anthracite, en-têtes cramoisis, valeurs turquoise, accents rouges. */
+/** Thème clair et épuré : fond gris très clair, panneaux blancs, un seul accent orange doux. */
 object Couleurs {
-    val Fond = Color(0xFF1A1A1D)
-    val Panneau = Color(0xFF262629)
-    val Bord = Color(0xFF34343A)
-    val Pad = Color(0xFF3A3A40)
-    val PadVide = Color(0xFF2A2A2F)
-    val Rouge = Color(0xFFE0243F)
-    val RougeSombre = Color(0xFF7E1430)
-    val Entete = Color(0xFFA3153A) // barre d'en-tête cramoisie
-    val Vert = Color(0xFF2FBF71)
-    val Cyan = Color(0xFF3FD4CC) // valeurs
-    val Jaune = Color(0xFFE6D84A) // forme d'onde du Main Mode
-    val Texte = Color(0xFFF2F2F4)
-    val Texte2 = Color(0xFFABABB4) // étiquettes, lisibles sur l'anthracite
-    val Onde = Color(0xFF3FD4CC)
+    val Fond = Color(0xFFF4F4F2)
+    val Panneau = Color(0xFFFFFFFF)
+    val Bord = Color(0xFFE2E2DE)
+    val Pad = Color(0xFFFFFFFF)
+    val PadVide = Color(0xFFECECE8)
+    val Accent = Color(0xFFF28C38)
+    val AccentClair = Color(0xFFFCE6D2) // remplissage des curseurs, sélections douces
+    val Rouge = Accent // sélection, élément actif
+    val RougeSombre = Accent // boutons d'action importants
+    val Rec = Color(0xFFE5484D) // enregistrement et crêtes seulement
+    val Entete = Color(0xFFFFFFFF)
+    val Vert = Color(0xFF2E9E5B)
+    val Cyan = Color(0xFFD9731F) // valeurs (orange plus soutenu, lisible sur blanc)
+    val Jaune = Color(0xFFC99A06) // repères, édition en cours
+    val Texte = Color(0xFF1C1C1E)
+    val Texte2 = Color(0xFF7A7A80) // étiquettes
+    val Onde = Color(0xFF4A4A50) // formes d'onde
+    val Ecran = Color(0xFFEFEFEC) // fonds des écrans (formes d'onde, mini-écrans)
+    val Voile = Color(0xB3F4F4F2) // partie grisée hors sélection
 }
 
-private val Forme = RoundedCornerShape(10.dp)
+/** Texte lisible sur une couleur de fond (blanc sur l'accent, foncé sur les fonds clairs). */
+fun texteSur(fond: Color): Color = if (fond.luminance() < 0.6f) Color.White else Couleurs.Texte
+
+private val Forme = RoundedCornerShape(8.dp)
 
 /** Bouton à bascule, grand et lisible. */
 @Composable
@@ -63,33 +72,33 @@ fun Choix(
     modifier: Modifier = Modifier,
     couleur: Color = Couleurs.Rouge,
     active: Boolean = true,
-    taille: Int = 15,
+    taille: Int = 14,
     onClick: () -> Unit,
 ) {
     Box(
-        modifier.heightIn(min = 46.dp).clip(Forme)
+        modifier.heightIn(min = 38.dp).clip(Forme)
             .background(if (actif) couleur else Couleurs.Pad)
             .border(1.dp, if (actif) couleur else Couleurs.Bord, Forme)
             .clickable(enabled = active) { onClick() }
-            .padding(horizontal = 12.dp),
+            .padding(horizontal = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             texte, fontSize = taille.sp, fontWeight = FontWeight.Bold, maxLines = 1, textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis,
-            color = if (!active) Couleurs.Texte2.copy(alpha = 0.4f) else Couleurs.Texte,
+            color = if (!active) Couleurs.Texte2.copy(alpha = 0.4f) else if (actif) texteSur(couleur) else Couleurs.Texte,
         )
     }
 }
 
 /** Bouton d'action simple. */
 @Composable
-fun Bouton(texte: String, modifier: Modifier = Modifier, couleur: Color = Couleurs.Pad, active: Boolean = true, taille: Int = 15, onClick: () -> Unit) {
+fun Bouton(texte: String, modifier: Modifier = Modifier, couleur: Color = Couleurs.Pad, active: Boolean = true, taille: Int = 14, onClick: () -> Unit) {
     Box(
-        modifier.heightIn(min = 46.dp).clip(Forme).background(if (active) couleur else Couleurs.PadVide)
-            .border(1.dp, Couleurs.Bord, Forme).clickable(enabled = active) { onClick() }.padding(horizontal = if (taille < 15) 4.dp else 14.dp),
+        modifier.heightIn(min = 38.dp).clip(Forme).background(if (active) couleur else Couleurs.PadVide)
+            .border(1.dp, Couleurs.Bord, Forme).clickable(enabled = active) { onClick() }.padding(horizontal = if (taille < 14) 4.dp else 12.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(texte, fontSize = taille.sp, fontWeight = FontWeight.Bold, maxLines = 1, color = if (active) Couleurs.Texte else Couleurs.Texte2.copy(alpha = 0.4f))
+        Text(texte, fontSize = taille.sp, fontWeight = FontWeight.Bold, maxLines = 1, color = if (active) texteSur(couleur) else Couleurs.Texte2.copy(alpha = 0.4f))
     }
 }
 
@@ -112,7 +121,7 @@ fun Reglage(
     val etendue = plage.endInclusive - plage.start
     val frac = ((valeur - plage.start) / etendue).coerceIn(0f, 1f)
     Box(
-        Modifier.fillMaxWidth().height(54.dp).clip(Forme).background(Couleurs.Pad).border(1.dp, Couleurs.Bord, Forme)
+        Modifier.fillMaxWidth().height(42.dp).clip(Forme).background(Couleurs.Pad).border(1.dp, Couleurs.Bord, Forme)
             .pointerInput(plage) {
                 var brut = 0f
                 detectHorizontalDragGestures(
@@ -126,11 +135,11 @@ fun Reglage(
             }
             .pointerInput(defaut) { detectTapGestures(onDoubleTap = { changer(defaut) }) },
     ) {
-        Box(Modifier.fillMaxHeight().fillMaxWidth(frac).background(Couleurs.RougeSombre))
+        Box(Modifier.fillMaxHeight().fillMaxWidth(frac).background(Couleurs.AccentClair))
         Row(Modifier.fillMaxSize().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(titre.uppercase(), color = Couleurs.Texte2, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            Text(titre.uppercase(), color = Couleurs.Texte2, fontSize = 11.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.weight(1f))
-            Text(texte, color = Couleurs.Cyan, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Text(texte, color = Couleurs.Cyan, fontSize = 15.sp, fontWeight = FontWeight.Bold)
         }
     }
 }
@@ -142,10 +151,10 @@ fun Titre(t: String) = Text(t.uppercase(), color = Couleurs.Texte2, fontSize = 1
 /** Onglets en bas de l'écran, comme sur la MPC : l'onglet actif est souligné de rouge. */
 @Composable
 fun Onglets(noms: List<String>, choisi: Int, onClick: (Int) -> Unit) {
-    Row(Modifier.fillMaxWidth().clip(Forme).background(Color.Black)) {
+    Row(Modifier.fillMaxWidth().clip(Forme).background(Couleurs.Panneau).border(1.dp, Couleurs.Bord, Forme)) {
         noms.forEachIndexed { i, nom ->
             Box(
-                Modifier.weight(1f).height(50.dp).clickable { onClick(i) },
+                Modifier.weight(1f).height(40.dp).clickable { onClick(i) },
                 contentAlignment = Alignment.Center,
             ) {
                 Text(nom.uppercase(), color = if (i == choisi) Couleurs.Texte else Couleurs.Texte2, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
@@ -157,7 +166,7 @@ fun Onglets(noms: List<String>, choisi: Int, onClick: (Int) -> Unit) {
 
 /** Texte d'aide. */
 @Composable
-fun Aide(t: String) = Text(t, color = Couleurs.Texte2, fontSize = 14.sp)
+fun Aide(t: String) = Text(t, color = Couleurs.Texte2, fontSize = 13.sp)
 
 /** Ligne de boutons qui défile si elle est trop longue. */
 @Composable

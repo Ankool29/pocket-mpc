@@ -132,25 +132,25 @@ internal fun EnTete(projet: Projet, etat: EtatUi, titre: String, retour: Page = 
     val track = projet.tracks[projet.trackActive]
     // Barre d'en-tête cramoisie, comme les pages d'édition de la MPC
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Couleurs.Entete).padding(6.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Couleurs.Entete).border(1.dp, Couleurs.Bord, RoundedCornerShape(10.dp)).padding(6.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Box(Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)).background(Color.Black.copy(alpha = 0.25f)).clickable { etat.page = retour }, contentAlignment = Alignment.Center) {
-            Text("←", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        Box(Modifier.size(38.dp).clip(RoundedCornerShape(8.dp)).background(Couleurs.PadVide).clickable { etat.page = retour }, contentAlignment = Alignment.Center) {
+            Text("←", color = Couleurs.Texte, fontSize = 19.sp, fontWeight = FontWeight.Bold)
         }
         Column(Modifier.weight(1f)) {
-            Text("TRACK ${projet.trackActive + 1}", color = Color.White.copy(alpha = 0.7f), fontSize = 11.sp, fontWeight = FontWeight.Bold)
-            Text(track.nom, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            Text("TRACK ${projet.trackActive + 1}", color = Couleurs.Texte2, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            Text(track.nom, color = Couleurs.Texte, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)
         }
-        Text(titre.uppercase(), color = Color.White, fontSize = if (transport) 15.sp else 18.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        Text(titre.uppercase(), color = Couleurs.Texte, fontSize = if (transport) 13.sp else 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)
         if (transport) Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) { // transport compact : rond, triangle, carré
             for ((sym, actif, coul, action) in listOf(
-                Quad("●", etat.enregistrement, Couleurs.Rouge) { actionRec(projet, etat) },
+                Quad("●", etat.enregistrement, Couleurs.Rec) { actionRec(projet, etat) },
                 Quad("▶", etat.lecture, Couleurs.Vert) { actionPlay(etat) },
-                Quad("■", false, Color.White) { actionStop(etat) },
+                Quad("■", false, Couleurs.Texte) { actionStop(etat) },
             )) {
-                Box(Modifier.size(36.dp).clip(CircleShape).background(if (actif) coul else Color.Black.copy(alpha = 0.3f)).clickable { action() }, contentAlignment = Alignment.Center) {
-                    Text(sym, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Box(Modifier.size(32.dp).clip(CircleShape).background(if (actif) coul else Couleurs.PadVide).clickable { action() }, contentAlignment = Alignment.Center) {
+                    Text(sym, color = if (actif) Color.White else Couleurs.Texte, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 }
             }
         } else IconeTrack(track.type, Modifier.size(34.dp))
@@ -340,7 +340,7 @@ internal fun GrillePads(projet: Projet, etat: EtatUi, modifier: Modifier, jouabl
                     Box(
                         Modifier.weight(1f).fillMaxHeight().padding(4.dp).clip(forme)
                             .background(if (allume) Couleurs.Rouge else if (info.source != null) Couleurs.Pad else Couleurs.PadVide)
-                            .border(2.dp, if (choisi) Color.White else Couleurs.Bord, forme)
+                            .border(2.dp, if (choisi) Couleurs.Accent else Couleurs.Bord, forme)
                             .padding(6.dp),
                     ) {
                         Text("${local + 1}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (allume) Color.White else Couleurs.Texte2)

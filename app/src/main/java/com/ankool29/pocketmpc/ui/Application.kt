@@ -245,7 +245,7 @@ fun Application(projet: Projet) {
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Couleurs.Jaune).padding(horizontal = 10.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text("LEARN · encodeur ${enc + 1} (page ${pg + 1}) : bouge un réglage", color = Color.Black, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Text("LEARN · encodeur ${enc + 1} (page ${pg + 1}) : bouge un réglage", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                 Bouton("Annuler", taille = 13) { Mod.apprentissage = null }
             }
         }
@@ -273,25 +273,25 @@ fun Application(projet: Projet) {
 /** Menu latéral façon MPC : les écrans moins utilisés en jouant. */
 @Composable
 internal fun MenuLateral(projet: Projet, etat: EtatUi, aller: (Page) -> Unit) {
-    ModalDrawerSheet(drawerContainerColor = Color(0xFF141416), drawerShape = RoundedCornerShape(topEnd = 16.dp, bottomEnd = 16.dp), modifier = Modifier.width(270.dp)) {
+    ModalDrawerSheet(drawerContainerColor = Couleurs.Fond, drawerShape = RoundedCornerShape(topEnd = 16.dp, bottomEnd = 16.dp), modifier = Modifier.width(270.dp)) {
         Column(Modifier.fillMaxHeight().verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Couleurs.Entete).padding(12.dp)) {
-                Text("POCKET MPC", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                Text(projet.nom, color = Color.White.copy(alpha = 0.8f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("POCKET MPC", color = Couleurs.Accent, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Text(projet.nom, color = Couleurs.Texte2, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             @Composable
             fun Entree(icone: String, nom: String, detail: String, page: Page) {
                 val ici = etat.page == page
                 Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(if (ici) Couleurs.RougeSombre else Color.Transparent)
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(if (ici) Couleurs.AccentClair else Color.Transparent)
                         .clickable { aller(page) }.padding(horizontal = 10.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Box(Modifier.size(38.dp).clip(RoundedCornerShape(8.dp)).background(Couleurs.Pad), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)).background(Couleurs.PadVide), contentAlignment = Alignment.Center) {
                         Text(icone, color = Couleurs.Cyan, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                     }
                     Column {
-                        Text(nom, color = Couleurs.Texte, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                        Text(nom, color = Couleurs.Texte, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                         Text(detail, color = Couleurs.Texte2, fontSize = 12.sp, maxLines = 1)
                     }
                 }

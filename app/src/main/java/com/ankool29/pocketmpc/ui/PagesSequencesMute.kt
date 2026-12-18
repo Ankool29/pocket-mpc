@@ -303,7 +303,7 @@ internal fun CaseMute(
     Box(
         modifier.height(if (petite) 76.dp else 92.dp).clip(forme)
             .background(fond.copy(alpha = if (attente) clignote else 1f))
-            .border(2.dp, if (attente) Couleurs.Jaune else if (active) Color.White else Couleurs.Bord, forme)
+            .border(2.dp, if (attente) Couleurs.Jaune else if (active) Couleurs.Accent else Couleurs.Bord, forme)
             .clickable(onClick = onClick).padding(8.dp),
     ) {
         Column(Modifier.fillMaxSize()) {
