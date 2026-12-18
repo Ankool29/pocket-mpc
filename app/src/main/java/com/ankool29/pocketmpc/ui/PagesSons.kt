@@ -149,7 +149,7 @@ internal fun PageSampler(projet: Projet, etat: EtatUi) {
 
     if (!permis) {
         Aide("Le Sampler a besoin du micro pour enregistrer (micro du téléphone ou interface audio USB).")
-        Bouton("Autoriser le micro", Modifier.fillMaxWidth(), couleur = Couleurs.RecSombre) { demande.launch(Manifest.permission.RECORD_AUDIO) }
+        Bouton("Autoriser le micro", Modifier.fillMaxWidth(), couleur = Couleurs.Rec) { demande.launch(Manifest.permission.RECORD_AUDIO) }
         return
     }
     rec.erreur?.let { Aide("Erreur : $it") }
