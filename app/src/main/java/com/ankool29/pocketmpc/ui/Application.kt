@@ -211,9 +211,10 @@ fun Application(projet: Projet) {
     // Automation rejouée à chaque image (120 par seconde sur le S25), séparée de la boucle ci-dessus.
     LaunchedEffect(Unit) {
         while (true) {
-            withFrameNanos { }
+            val nanos = withFrameNanos { it }
             val pos = Moteur.position()
             if (pos[2] == 1L && pos[0] >= 0) Mod.rejouer(projet, pos[3].toInt(), pos[0])
+            Mod.animer(projet, nanos, pos[2] == 1L, pos[5], projet.sequences[pos[3].toInt().coerceIn(0, projet.sequences.lastIndex)].bpm) // LFO, boucles, fondus
         }
     }
     BackHandler(enabled = etat.page != Page.PRINCIPALE) {

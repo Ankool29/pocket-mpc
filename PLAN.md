@@ -105,5 +105,5 @@ Futures améliorations (par ordre proposé) :
 6. Clouds en effet, Elements, moteur DX7 (msfa).
 7. Indicateur de charge du processeur.
 8. Swing par track, courbe de vélocité, couleurs de pads.
-9. Fonctions bonus de l'E16 (morph, aléatoire, looper, LFO).
+9. ~~Fonctions bonus de l'E16~~ (fait : LFO, Snapshot Morph, ALÉA, looper, presets, groupes, échange).
 10. Historique des 5 dernières sauvegardes.

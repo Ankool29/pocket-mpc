@@ -28,13 +28,42 @@ class Encodeur {
     var valeur by mutableStateOf(0f)
     var defaut by mutableStateOf(0f)
     var fin by mutableStateOf(false)
+    // LFO : forme (0 = arrêt), synchro tempo ou vitesse libre, profondeur
+    var lfoForme by mutableIntStateOf(0)
+    var lfoSync by mutableStateOf(true)
+    var lfoDiv by mutableIntStateOf(2)
+    var lfoHz by mutableStateOf(1f)
+    var lfoProf by mutableStateOf(0.5f)
+    var aleatoire by mutableStateOf(true) // concerné par ALÉA
+    var meneur by mutableIntStateOf(-1) // encodeur meneur du groupe (même page), -1 = aucun
+    var actif by mutableIntStateOf(0) // cible jouée en mode « Échange »
+    // Boucle du looper : points (temps, valeur), longueur, en ticks (synchro) ou en secondes
+    var boucle by mutableStateOf<List<Pair<Float, Float>>>(emptyList())
+    var boucleLong by mutableStateOf(0f)
+    var boucleSync by mutableStateOf(true)
+    var affiche by mutableStateOf(Float.NaN) // position modulée, pour l'anneau
+    internal var boucleOrigine = 0.0
+    internal var capture = false
+    internal var captureDebut = 0f
+    internal val pointsCapture = ArrayList<Pair<Float, Float>>()
+    internal var fonduVers: Fondu? = null
+    internal var ecrit = Float.NaN
     fun vide() = cibles.isEmpty()
+}
+
+data class Fondu(val de: Float, val vers: Float, val t0: Double, val duree: Float)
+
+/** Réglages d'une page d'encodeurs : jeux de valeurs A et B pour le morph. */
+class ModPage {
+    var snapA by mutableStateOf<FloatArray?>(null)
+    var snapB by mutableStateOf<FloatArray?>(null)
+    var morph by mutableStateOf(0f)
 }
 
 object Mod {
     const val NB_PAGES = 12
     val COULEURS = listOf(0xFF3FD4CC, 0xFFE0243F, 0xFF2FBF71, 0xFFE6D84A, 0xFF2F8FE0, 0xFFE0A020, 0xFFB05CE0, 0xFFF2F2F4)
-    val CLICS = listOf("Rien", "Défaut", "Bascule", "Fin")
+    val CLICS = listOf("Rien", "Défaut", "Bascule", "Fin", "Échange")
     val TYPES = listOf("Pad", "Track", "Insert", "Général", "Synth")
     /** Réglages du synthé pilotables : indice Synthe, nom, plage. */
     val PARAMS_SYNTH = listOf(
@@ -125,12 +154,15 @@ object Mod {
 
     fun appliquer(projet: Projet, e: Encodeur, v: Float) {
         e.valeur = v.coerceIn(0f, 1f)
-        for (c in e.cibles) ecrire(projet, c, reel(c, e.valeur))
+        e.fonduVers = null
+        e.ecrit = e.valeur
+        e.affiche = e.valeur
+        for (c in ciblesActives(e)) ecrire(projet, c, reel(c, e.valeur))
     }
 
     /** Position affichée sur l'anneau : relue sur la première cible, pour suivre les réglages faits ailleurs. */
     fun position(projet: Projet, e: Encodeur): Float {
-        val c = e.cibles.firstOrNull() ?: return e.valeur
+        val c = ciblesActives(e).firstOrNull() ?: return e.valeur
         val pl = plage(c)
         val n = (lire(projet, c) - pl.start) / (pl.endInclusive - pl.start)
         if (c.max == c.min) return e.valeur
@@ -205,6 +237,165 @@ object Mod {
         }
     }
 
+
+    // ---------- Fonctions de l'E16 : LFO, looper, aléatoire, morph, presets, groupes, échange ----------
+
+    val FORMES_LFO = listOf("Off", "Sinus", "Triangle", "Scie", "Carré", "Aléa")
+    /** Divisions du LFO synchro : nom, durée d'un cycle en ticks. */
+    val DIVS_LFO = listOf("4 mes." to 1536, "2 mes." to 768, "1 mes." to 384, "1/2" to 192, "1/4" to 96, "1/8" to 48, "1/16" to 24)
+    /** Temps de fondu de l'aléatoire et des presets (secondes). */
+    var fondu by mutableStateOf(0.5f)
+    /** Horloge mise à jour à chaque image : secondes, ticks (lecture, ou au tempo quand la lecture est arrêtée). */
+    var secondes = 0.0
+        private set
+    var ticks = 0.0
+        private set
+    private var derniereNanos = 0L
+
+    /** Cibles pilotées : toutes, ou une seule quand le clic est « Échange ». */
+    fun ciblesActives(e: Encodeur): List<Cible> =
+        if (e.clic == 4 && e.cibles.size > 1) listOf(e.cibles[Math.floorMod(e.actif, e.cibles.size)]) else e.cibles
+
+    fun anime(e: Encodeur) = !e.vide() && (e.lfoForme > 0 || e.boucle.size >= 2 || e.fonduVers != null)
+
+    private fun ecrireSortie(projet: Projet, e: Encodeur, v: Float) {
+        e.affiche = v
+        if (kotlin.math.abs(v - e.ecrit) < 0.002f) return
+        e.ecrit = v
+        for (c in ciblesActives(e)) ecrire(projet, c, reel(c, v))
+    }
+
+    /** Tourner un encodeur à la main : les suiveurs du groupe bougent du même écart. */
+    fun tourner(projet: Projet, page: Int, i: Int, v: Float) {
+        val e = projet.mod[page][i]
+        val ecart = v.coerceIn(0f, 1f) - e.valeur
+        appliquer(projet, e, v)
+        if (ecart != 0f) projet.mod[page].forEachIndexed { k, f -> if (k != i && f.meneur == i && !f.vide()) appliquer(projet, f, f.valeur + ecart) }
+        if (e.capture) e.pointsCapture.add((if (e.boucleSync) ticks else secondes).toFloat() to e.valeur)
+    }
+
+    private fun onde(forme: Int, phase: Double, cycle: Long): Float {
+        val p = (phase - kotlin.math.floor(phase)).toFloat()
+        return when (forme) {
+            1 -> 0.5f + 0.5f * kotlin.math.sin(2 * Math.PI * p).toFloat()
+            2 -> if (p < 0.5f) 2 * p else 2 - 2 * p
+            3 -> p
+            4 -> if (p < 0.5f) 1f else 0f
+            else -> ((cycle * 2654435761L xor 0x5bd1e995L) and 0xffff).toFloat() / 65535f // échantillonné-bloqué
+        }
+    }
+
+    /** Appelé à chaque image : fondus, boucles, LFO. */
+    fun animer(projet: Projet, nanos: Long, lecture: Boolean, posAbs: Long, bpm: Float) {
+        val dt = if (derniereNanos == 0L) 0.0 else ((nanos - derniereNanos) / 1e9).coerceIn(0.0, 0.1)
+        derniereNanos = nanos
+        secondes += dt
+        ticks = if (lecture) posAbs.toDouble() else ticks + dt * bpm * Quantif.PPQN / 60.0
+        projet.mod.forEachIndexed { pg, page ->
+            page.forEachIndexed { i, e ->
+                if (!anime(e)) return@forEachIndexed
+                val tenu = cleAuto(pg, i) in tenus
+                e.fonduVers?.let { (de, vers, t0, duree) ->
+                    val f = if (duree <= 0f) 1f else ((secondes - t0) / duree).toFloat()
+                    e.valeur = if (f >= 1f) vers else de + (vers - de) * f
+                    if (f >= 1f) e.fonduVers = null
+                }
+                if (e.boucle.size >= 2 && !tenu && !e.capture) {
+                    val t = ((if (e.boucleSync) ticks else secondes) - e.boucleOrigine).toFloat()
+                    val x = ((t % e.boucleLong) + e.boucleLong) % e.boucleLong
+                    val pts = e.boucle
+                    val k = pts.indexOfLast { it.first <= x }
+                    val (x0, v0) = if (k >= 0) pts[k] else pts.last().let { (it.first - e.boucleLong) to it.second }
+                    val (x1, v1) = if (k + 1 < pts.size) pts[k + 1] else pts.first().let { (it.first + e.boucleLong) to it.second }
+                    e.valeur = if (x1 <= x0) v0 else v0 + (v1 - v0) * (x - x0) / (x1 - x0)
+                }
+                var sortie = e.valeur
+                if (e.lfoForme > 0) {
+                    val ph = if (e.lfoSync) ticks / DIVS_LFO[e.lfoDiv.coerceIn(0, DIVS_LFO.lastIndex)].second else secondes * e.lfoHz
+                    sortie = (sortie + e.lfoProf * (onde(e.lfoForme, ph, kotlin.math.floor(ph).toLong()) - 0.5f)).coerceIn(0f, 1f)
+                }
+                ecrireSortie(projet, e, sortie)
+            }
+        }
+    }
+
+    // Looper par encodeur : on capture le geste du doigt posé au doigt levé, puis il tourne en boucle.
+    fun debutCapture(e: Encodeur) {
+        e.boucle = emptyList()
+        e.pointsCapture.clear()
+        e.capture = true
+        e.captureDebut = (if (e.boucleSync) ticks else secondes).toFloat()
+        e.pointsCapture.add(e.captureDebut to e.valeur)
+    }
+
+    fun finCapture(e: Encodeur) {
+        if (!e.capture) return
+        e.capture = false
+        val fin = (if (e.boucleSync) ticks else secondes).toFloat()
+        var longueur = fin - e.captureDebut
+        if (e.boucleSync) longueur = maxOf(1, Math.round(longueur / Quantif.PPQN)) * Quantif.PPQN.toFloat() // arrondi au temps
+        if (longueur <= 0.05f || e.pointsCapture.size < 2) { e.pointsCapture.clear(); return }
+        e.boucleLong = longueur
+        e.boucleOrigine = e.captureDebut.toDouble()
+        e.boucle = e.pointsCapture.map { (it.first - e.captureDebut).coerceIn(0f, longueur * 0.999f) to it.second }.distinctBy { it.first }
+        e.pointsCapture.clear()
+    }
+
+    /** Aléatoire sur les encodeurs choisis de la page, avec fondu. */
+    fun aleatoire(projet: Projet, page: Int) {
+        for (e in projet.mod[page]) if (!e.vide() && e.aleatoire) fondreVers(e, kotlin.random.Random.nextFloat())
+    }
+
+    private fun fondreVers(e: Encodeur, v: Float) {
+        if (fondu <= 0.01f) { e.valeur = v; e.ecrit = Float.NaN; e.fonduVers = Fondu(v, v, secondes, 0f); return }
+        e.fonduVers = Fondu(e.valeur, v, secondes, fondu)
+    }
+
+    /** Morph : mémoriser A ou B (valeurs de la page), puis glisser de l'un à l'autre. */
+    fun memoriser(projet: Projet, page: Int, b: Boolean) {
+        val snap = FloatArray(16) { k -> projet.mod[page][k].let { if (it.vide()) Float.NaN else it.valeur } }
+        if (b) projet.modPages[page].snapB = snap else projet.modPages[page].snapA = snap
+    }
+
+    fun morpher(projet: Projet, page: Int, x: Float) {
+        val mp = projet.modPages[page]
+        mp.morph = x
+        val a = mp.snapA ?: return
+        val b = mp.snapB ?: return
+        projet.mod[page].forEachIndexed { k, e -> if (!e.vide() && !a[k].isNaN() && !b[k].isNaN()) appliquer(projet, e, a[k] + (b[k] - a[k]) * x) }
+    }
+
+    /** Presets : les valeurs des 12 pages d'encodeurs. */
+    fun sauverPreset(projet: Projet, n: Int) {
+        projet.modPresets[n] = FloatArray(NB_PAGES * 16) { k -> projet.mod[k / 16][k % 16].let { if (it.vide()) Float.NaN else it.valeur } }
+    }
+
+    fun rappelerPreset(projet: Projet, n: Int) {
+        val p = projet.modPresets[n] ?: return
+        for (k in p.indices) if (!p[k].isNaN()) projet.mod[k / 16][k % 16].let { if (!it.vide()) fondreVers(it, p[k]) }
+    }
+
+    fun extraVersJson(projet: Projet): JSONObject {
+        fun tab(f: FloatArray?) = f?.let { a -> JSONArray().also { j -> a.forEach { v -> j.put(if (v.isNaN()) -1.0 else v.toDouble()) } } }
+        val pages = JSONArray()
+        projet.modPages.forEach { mp -> pages.put(JSONObject().put("a", tab(mp.snapA) ?: JSONObject.NULL).put("b", tab(mp.snapB) ?: JSONObject.NULL).put("morph", mp.morph.toDouble())) }
+        val presets = JSONArray()
+        projet.modPresets.forEach { presets.put(tab(it) ?: JSONObject.NULL) }
+        return JSONObject().put("pages", pages).put("presets", presets).put("fondu", fondu.toDouble())
+    }
+
+    fun extraDepuisJson(projet: Projet, o: JSONObject) {
+        fun tab(j: JSONArray?) = j?.let { a -> FloatArray(a.length()) { k -> a.optDouble(k, -1.0).toFloat().let { if (it < 0f) Float.NaN else it } } }
+        fondu = o.optDouble("fondu", 0.5).toFloat()
+        o.optJSONArray("pages")?.let { a ->
+            for (k in 0 until minOf(a.length(), NB_PAGES)) a.optJSONObject(k)?.let { p ->
+                projet.modPages[k].snapA = tab(p.optJSONArray("a")); projet.modPages[k].snapB = tab(p.optJSONArray("b"))
+                projet.modPages[k].morph = p.optDouble("morph", 0.0).toFloat()
+            }
+        }
+        o.optJSONArray("presets")?.let { a -> for (k in 0 until minOf(a.length(), 16)) projet.modPresets[k] = tab(a.optJSONArray(k)) }
+    }
+
     // ---------- Sauvegarde ----------
 
     fun versJson(mod: List<List<Encodeur>>): JSONArray {
@@ -214,7 +405,10 @@ object Mod {
                 if (e.vide()) return@forEachIndexed
                 a.put(
                     JSONObject().put("page", p).put("enc", i).put("couleur", e.couleur).put("clic", e.clic)
-                        .put("valeur", e.valeur.toDouble()).put("defaut", e.defaut.toDouble()).put("cibles", JSONArray().also { ca ->
+                        .put("valeur", e.valeur.toDouble()).put("defaut", e.defaut.toDouble())
+                        .put("lfo", JSONArray().put(e.lfoForme).put(e.lfoSync).put(e.lfoDiv).put(e.lfoHz.toDouble()).put(e.lfoProf.toDouble()))
+                        .put("alea", e.aleatoire).put("meneur", e.meneur).put("actif", e.actif).put("boucleSync", e.boucleSync)
+                        .put("boucleLong", e.boucleLong.toDouble()).put("boucle", JSONArray().also { b -> e.boucle.forEach { (t, v) -> b.put(t.toDouble()).put(v.toDouble()) } }).put("cibles", JSONArray().also { ca ->
                             for (c in e.cibles) ca.put(JSONArray().put(c.type).put(c.a).put(c.b).put(c.c).put(c.min.toDouble()).put(c.max.toDouble()))
                         }),
                 )
@@ -231,6 +425,16 @@ object Mod {
             e.clic = o.optInt("clic", 1)
             e.valeur = o.optDouble("valeur", 0.0).toFloat()
             e.defaut = o.optDouble("defaut", 0.0).toFloat()
+            o.optJSONArray("lfo")?.let { l ->
+                e.lfoForme = l.optInt(0); e.lfoSync = l.optBoolean(1, true); e.lfoDiv = l.optInt(2, 2)
+                e.lfoHz = l.optDouble(3, 1.0).toFloat(); e.lfoProf = l.optDouble(4, 0.5).toFloat()
+            }
+            e.aleatoire = o.optBoolean("alea", true)
+            e.meneur = o.optInt("meneur", -1)
+            e.actif = o.optInt("actif", 0)
+            e.boucleSync = o.optBoolean("boucleSync", true)
+            e.boucleLong = o.optDouble("boucleLong", 0.0).toFloat()
+            o.optJSONArray("boucle")?.let { b -> e.boucle = (0 until b.length() / 2).map { k -> b.getDouble(2 * k).toFloat() to b.getDouble(2 * k + 1).toFloat() } }
             val ca = o.optJSONArray("cibles") ?: continue
             for (j in 0 until ca.length()) {
                 val c = ca.getJSONArray(j)

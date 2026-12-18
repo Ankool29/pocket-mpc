@@ -169,6 +169,8 @@ class Projet(private val ctx: Context) {
     // ---------- Mod (encodeurs façon OXI E16) ----------
 
     val mod = List(Mod.NB_PAGES) { List(16) { Encodeur() } }
+    val modPages = List(Mod.NB_PAGES) { ModPage() }
+    val modPresets = mutableStateListOf<FloatArray?>().apply { repeat(16) { add(null) } }
 
     /** Une piste d'automation vient d'apparaître ou de disparaître : rafraîchit l'affichage. */
     fun signalerAutomation() { versionSeq++ }
@@ -638,7 +640,7 @@ class Projet(private val ctx: Context) {
                     .put("jeu", JSONObject().put("accords", t.accords).put("type", t.typeAccord).put("renv", t.renversement).put("arp", t.arp).put("mode", t.arpMode).put("grille", t.arpGrille).put("oct", t.arpOctaves).put("duree", t.arpDuree.toDouble()).put("latch", t.arpLatch)).put("inserts", JSONArray().also { ia ->
                         for (ins in t.inserts) ia.put(JSONObject().put("type", ins.type).put("actif", ins.actif).put("p", JSONArray().also { pa -> ins.p.forEach { pa.put(it.toDouble()) } }))
                     }))
-                }).put("song", so).put("songBoucle", boucleSong).put("changement", changement).put("fx", effets).put("mod", Mod.versJson(mod)).toString()
+                }).put("song", so).put("songBoucle", boucleSong).put("changement", changement).put("fx", effets).put("mod", Mod.versJson(mod)).put("modExtra", Mod.extraVersJson(this)).toString()
         val utilises = pads.flatMap { listOf(it.source) + it.couches }.filterNotNull().filter { it.startsWith("fichier:") }.map { it.split(":")[1] }.toSet()
         return texte to utilises
     }
@@ -784,6 +786,7 @@ class Projet(private val ctx: Context) {
             }
         }
         json.optJSONArray("mod")?.let { Mod.depuisJson(it, mod) }
+        json.optJSONObject("modExtra")?.let { Mod.extraDepuisJson(this, it) }
         boucleSong = json.optInt("songBoucle", -1)
         changement = json.optInt("changement", 0).coerceIn(0, 2)
         json.optJSONObject("fx")?.let { e ->

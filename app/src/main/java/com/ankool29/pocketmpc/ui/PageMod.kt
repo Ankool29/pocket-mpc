@@ -133,6 +133,10 @@ internal fun PageMod(projet: Projet, etat: EtatUi) {
     var shift by remember { mutableStateOf(false) }
     var edite by remember { mutableIntStateOf(-1) }
     var dernier by remember { mutableIntStateOf(0) }
+    var looper by remember { mutableStateOf(false) }
+    var presets by remember { mutableStateOf(false) }
+    val ctxMod = LocalContext.current
+    fun info(t: String) = Toast.makeText(ctxMod, t, Toast.LENGTH_SHORT).show()
     projet.versionSeq
     val encs = projet.mod[page]
     val seqAuto = if (etat.lecture) etat.seqJouee else projet.seqCourante
@@ -141,7 +145,7 @@ internal fun PageMod(projet: Projet, etat: EtatUi) {
 
     fun tourner(i: Int, v: Float, nouveau: Boolean) {
         val e = encs[i]
-        Mod.appliquer(projet, e, v)
+        Mod.tourner(projet, page, i, v)
         dernier = i
         if (etat.enregistrement && etat.lecture && etat.tick >= 0) Mod.enregistrer(projet, etat.seqJouee, Mod.cleAuto(page, i), etat.tick.toInt(), e.valeur, nouveau)
     }
@@ -149,7 +153,9 @@ internal fun PageMod(projet: Projet, etat: EtatUi) {
         dernier = i
         val e = encs[i]
         if (shift || e.vide()) { edite = if (edite == i) -1 else i; return }
+        if (looper && e.boucle.isNotEmpty()) { e.boucle = emptyList(); return }
         when (e.clic) {
+            4 -> if (e.cibles.size > 1) { e.actif = (e.actif + 1) % e.cibles.size; Mod.appliquer(projet, e, e.valeur) }
             1 -> tourner(i, e.defaut, true)
             2 -> tourner(i, if (Mod.position(projet, e) < 0.5f) 1f else 0f, true)
             3 -> e.fin = !e.fin
@@ -192,29 +198,76 @@ internal fun PageMod(projet: Projet, etat: EtatUi) {
                 for (col in 0 until 4) {
                     val i = lig * 4 + col
                     val e = encs[i]
+                    val anime = Mod.anime(e)
                     EncodeurE16(
-                        e, Mod.position(projet, e), pistes[Mod.cleAuto(page, i)]?.isNotEmpty() == true, edite == i,
-                        e.cibles.firstOrNull()?.let { Mod.nom(projet, it) } ?: "${i + 1}", Modifier.weight(1f),
-                        debut = { Mod.tenus.add(Mod.cleAuto(page, i)) }, fin = { Mod.tenus.remove(Mod.cleAuto(page, i)) },
+                        e, if (anime && !e.affiche.isNaN()) e.affiche else Mod.position(projet, e), pistes[Mod.cleAuto(page, i)]?.isNotEmpty() == true, edite == i,
+                        (if (e.lfoForme > 0) "∿" else "") + (if (e.boucle.size >= 2) "↻" else "") + (Mod.ciblesActives(e).firstOrNull()?.let { Mod.nom(projet, it) } ?: "${i + 1}"), Modifier.weight(1f),
+                        base = if (anime) e.valeur else null,
+                        debut = { Mod.tenus.add(Mod.cleAuto(page, i)); if (looper) Mod.debutCapture(e) }, fin = { Mod.tenus.remove(Mod.cleAuto(page, i)); Mod.finCapture(e) },
                         tourner = { v, nouveau -> tourner(i, v, nouveau) }, cliquer = { cliquer(i) },
                     )
                 }
             }
         }
+        if (edite < 0) {
+            // ----- Fonctions : looper, aléatoire, presets
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Choix("↻ LOOPER", looper, Modifier.weight(1f), taille = 12) { looper = !looper }
+                Bouton("ALÉA", Modifier.weight(1f), taille = 12) { Mod.aleatoire(projet, page) }
+                Bouton("PRESETS", Modifier.weight(1f), taille = 12) { presets = true }
+            }
+            if (looper) Aide("LOOPER : tourne un encodeur, son mouvement boucle dès que tu lâches. Toucher un encodeur qui boucle arrête sa boucle.")
+            Reglage("Fondu ALÉA / presets", Mod.fondu, 0f..4f, "%.1f s".format(Mod.fondu), 0.5f) { Mod.fondu = it }
+            // ----- Snapshot Morph
+            val mp = projet.modPages[page]
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Choix("Mém. A", mp.snapA != null, Modifier.weight(1f), taille = 12) { Mod.memoriser(projet, page, false); info("Valeurs de la page en A") }
+                Choix("Mém. B", mp.snapB != null, Modifier.weight(1f), taille = 12) { Mod.memoriser(projet, page, true); info("Valeurs de la page en B") }
+                if (mp.snapA != null || mp.snapB != null) Bouton("✕", Modifier.width(44.dp), couleur = Couleurs.PadVide, taille = 12) { mp.snapA = null; mp.snapB = null; mp.morph = 0f }
+            }
+            if (mp.snapA != null && mp.snapB != null) Reglage("Morph A ↔ B", mp.morph, 0f..1f, "${(mp.morph * 100).roundToInt()} % B", 0f) { Mod.morpher(projet, page, it) }
+        }
     }
     if (edite < 0) {
         Aide("Glisse un encodeur vers le haut ou le bas pour le tourner. Toucher = son action de clic. SHIFT puis toucher = assigner l'encodeur (cibles, plage, couleur, clic). Un encodeur libre s'assigne d'un simple toucher. En REC pendant la lecture, les mouvements s'enregistrent dans la séquence et sont rejoués en boucle (point rouge).")
     } else EditeurEncodeur(projet, etat, page, edite, seqAuto) { edite = -1 }
+    if (presets) {
+        var sauver by remember { mutableStateOf(false) }
+        Dialog(onDismissRequest = { presets = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            Column(
+                Modifier.width(340.dp).clip(RoundedCornerShape(14.dp)).background(Couleurs.Panneau).border(1.dp, Couleurs.Bord, RoundedCornerShape(14.dp)).padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text("PRESETS DES ENCODEURS", color = Couleurs.Texte, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Choix("Rappeler", !sauver, Modifier.weight(1f), taille = 12) { sauver = false }
+                    Choix("Sauver", sauver, Modifier.weight(1f), couleur = Couleurs.Rec, taille = 12) { sauver = true }
+                }
+                for (lig in 0 until 4) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for (col in 0 until 4) {
+                        val n = lig * 4 + col
+                        val plein = projet.modPresets[n] != null
+                        Choix("${n + 1}", plein, Modifier.weight(1f).height(48.dp), active = sauver || plein, taille = 14) {
+                            if (sauver) { Mod.sauverPreset(projet, n); info("Preset ${n + 1} sauvé"); sauver = false }
+                            else { Mod.rappelerPreset(projet, n); presets = false }
+                        }
+                    }
+                }
+                Aide("Un preset garde la position de tous les encodeurs (12 pages). Le rappel glisse vers ces valeurs avec le temps de fondu.")
+            }
+        }
+    }
 }
 
 /** Un encodeur : anneau de LED sur 270°, bouton sombre, glisser verticalement pour tourner. */
 @Composable
 internal fun EncodeurE16(
     e: Encodeur, valeur: Float, automatise: Boolean, edite: Boolean, nom: String, modifier: Modifier,
+    base: Float? = null, // position de départ du geste quand l'anneau affiche une valeur modulée (LFO, boucle)
     debut: () -> Unit, fin: () -> Unit, tourner: (Float, Boolean) -> Unit, cliquer: () -> Unit,
 ) {
     val couleur = Color(Mod.COULEURS[e.couleur % Mod.COULEURS.size])
-    val actuelle by rememberUpdatedState(valeur)
+    val actuelle by rememberUpdatedState(base ?: valeur)
     val finAct by rememberUpdatedState(e.fin)
     val videAct by rememberUpdatedState(e.vide())
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
@@ -286,15 +339,44 @@ internal fun EditeurEncodeur(projet: Projet, etat: EtatUi, page: Int, i: Int, se
         }
         Titre("Clic de l'encodeur")
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Mod.CLICS.forEachIndexed { k, n -> Choix(n, e.clic == k, Modifier.weight(1f), taille = 12) { e.clic = k } }
+            Mod.CLICS.forEachIndexed { k, n -> Choix(n, e.clic == k, Modifier.weight(1f), taille = 11) { e.clic = k } }
         }
         Aide(when (e.clic) {
             0 -> "Le clic ne fait rien."
             1 -> "Le clic remet la valeur par défaut (${(e.defaut * 100).roundToInt()} %)."
             2 -> "Le clic bascule entre le minimum et le maximum."
-            else -> "Le clic active le réglage fin (point blanc au centre) : il faut tourner 7 fois plus pour la même course."
+            3 -> "Le clic active le réglage fin (point au centre) : il faut tourner 7 fois plus pour la même course."
+            else -> "Échange : une seule cible est jouée à la fois, le clic passe à la suivante (${e.cibles.size} cibles)."
         })
         if (e.clic == 1) Bouton("Valeur par défaut = position actuelle", Modifier.fillMaxWidth(), taille = 13) { e.defaut = Mod.position(projet, e) }
+        Titre("LFO")
+        Ligne { Mod.FORMES_LFO.forEachIndexed { k, n -> Choix(n, e.lfoForme == k, taille = 12) { e.lfoForme = k } } }
+        if (e.lfoForme > 0) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Choix("Synchro tempo", e.lfoSync, Modifier.weight(1f), taille = 12) { e.lfoSync = true }
+                Choix("Libre", !e.lfoSync, Modifier.weight(1f), taille = 12) { e.lfoSync = false }
+            }
+            if (e.lfoSync) Ligne { Mod.DIVS_LFO.forEachIndexed { k, (n, _) -> Choix(n, e.lfoDiv == k, taille = 12) { e.lfoDiv = k } } }
+            else Reglage("Vitesse", e.lfoHz, 0.02f..8f, "%.2f Hz".format(e.lfoHz), 1f) { e.lfoHz = it }
+            Reglage("Profondeur", e.lfoProf, 0f..1f, "${(e.lfoProf * 100).roundToInt()} %", 0.5f) { e.lfoProf = it }
+            Aide("Le LFO oscille autour de la position de l'encodeur, que tu peux toujours tourner.")
+        }
+        Titre("Looper")
+        Choix("Boucle synchro tempo (arrondie au temps)", e.boucleSync, Modifier.fillMaxWidth(), taille = 12) { e.boucleSync = !e.boucleSync; e.boucle = emptyList() }
+        if (e.boucle.size >= 2) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(if (e.boucleSync) "Boucle de ${(e.boucleLong / 96).roundToInt()} temps" else "Boucle de %.1f s".format(e.boucleLong), color = Couleurs.Texte, fontSize = 13.sp, modifier = Modifier.weight(1f))
+            Bouton("Effacer la boucle", taille = 12) { e.boucle = emptyList() }
+        } else Aide("Pour enregistrer une boucle : active ↻ LOOPER sur la page, puis tourne l'encodeur.")
+        Titre("Groupe")
+        MenuValeur(
+            if (e.meneur < 0) "Aucun meneur" else "Suit l'encodeur ${e.meneur + 1}",
+            listOf("Aucun meneur" to -1) + (0 until 16).filter { it != i && !projet.mod[page][it].vide() && projet.mod[page][it].meneur != i }.map { k ->
+                "Suit l'encodeur ${k + 1} · ${projet.mod[page][k].cibles.firstOrNull()?.let { Mod.nom(projet, it) } ?: ""}" to k
+            },
+            modifier = Modifier.fillMaxWidth(),
+        ) { e.meneur = it }
+        Aide("Quand le meneur tourne, cet encodeur bouge du même écart.")
+        Choix("Concerné par ALÉA", e.aleatoire, Modifier.fillMaxWidth(), taille = 12) { e.aleatoire = !e.aleatoire }
         Titre("Cibles (${e.cibles.size} / 4)")
         e.cibles.forEachIndexed { k, c -> EditeurCible(projet, etat, c, { e.cibles[k] = it }) { e.cibles.removeAt(k) } }
         if (e.cibles.size < 4) Bouton("+ Cible", Modifier.fillMaxWidth(), couleur = Couleurs.RougeSombre) {
@@ -309,6 +391,7 @@ internal fun EditeurEncodeur(projet: Projet, etat: EtatUi, page: Int, i: Int, se
         }
         if (!e.vide()) Bouton("Libérer l'encodeur", Modifier.fillMaxWidth(), couleur = Couleurs.PadVide, taille = 13) {
             e.cibles.clear()
+            e.lfoForme = 0; e.boucle = emptyList(); e.meneur = -1; e.actif = 0
             projet.sequences.forEach { it.automation.remove(Mod.cleAuto(page, i)) }
             projet.signalerAutomation()
             fermer()
