@@ -186,43 +186,118 @@ internal fun PageMixer(projet: Projet, etat: EtatUi) {
     Aide(if (onglet == 0) "Une tranche par track : balance, volume et vumètre. Touche le nom pour rendre la track active. Le fader MASTER règle le volume général (0 dB = réglage d'origine)." else "Envois de la track vers la réverbe et le délai, ajoutés aux envois de chaque pad (Pad Mix). Sur MASTER : taille de la réverbe et retour du délai.")
 }
 
-// ---------- FX (provisoire : effets généraux et export) ----------
+// ---------- FX : inserts de la track, réglés dans une fenêtre « module » ----------
+
+/** Familles d'effets : nom, couleur de façade, couleur des boutons, types. */
+private val FAMILLES = listOf(
+    Triple("Filtre & EQ", Color(0xFFE7EDF4) to Color(0xFF3D7EFF), listOf(1, 2)),
+    Triple("Dynamique", Color(0xFFE9F1E4) to Color(0xFF2E9E5B), listOf(3, 12, 15)),
+    Triple("Couleur", Color(0xFFF6E8DE) to Color(0xFFE06A2C), listOf(4, 5)),
+    Triple("Modulation", Color(0xFFEDE7F5) to Color(0xFF8A5CD6), listOf(6, 7, 8, 14)),
+    Triple("Espace", Color(0xFFE2F0EE) to Color(0xFF1F9C8F), listOf(9, 10, 11, 13)),
+    Triple("Texture", Color(0xFFF3EFDF) to Color(0xFFB8901A), listOf(16)),
+)
+
+private fun famille(type: Int) = FAMILLES.firstOrNull { type in it.third } ?: FAMILLES[0]
 
 @Composable
 internal fun PageFx(projet: Projet, etat: EtatUi) {
     if (etat.ongletFx == 1) { PageFxGeneral(projet); return }
     val t = projet.trackActive
     val tr = projet.tracks[t]
-    Aide("Effets d'insert de ${tr.nom}, appliqués dans l'ordre 1 → 4, avant le fader. Les envois des pads partent avant les inserts, ceux de la track (Mixer) après.")
+    var ouvert by remember { mutableIntStateOf(-1) } // emplacement dont la fenêtre est ouverte
+    var choix by remember { mutableStateOf(false) } // fenêtre « choisir un effet »
+    Aide("Effets d'insert de ${tr.nom}, dans l'ordre 1 → 4, avant le fader. Touche un effet pour ouvrir son module.")
     tr.inserts.forEachIndexed { k, ins ->
-        Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Couleurs.Pad).padding(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+        val (_, couleurs, _) = famille(ins.type)
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(if (ins.type == 0) Couleurs.Pad else couleurs.first)
+                .border(1.dp, Couleurs.Bord, RoundedCornerShape(10.dp)).padding(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("${k + 1}", color = Couleurs.Cyan, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(22.dp))
-                Box(Modifier.weight(1f)) {
-                    MenuValeur(Inserts.NOMS[ins.type], Inserts.NOMS.mapIndexed { i, n -> n to i }, actif = ins.type != 0) { i ->
-                        ins.choisir(i)
-                        projet.appliquerInserts(t)
-                    }
+            Text("${k + 1}", color = if (ins.type == 0) Couleurs.Texte2 else couleurs.second, fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(20.dp))
+            if (ins.type == 0) {
+                Bouton("+ Ajouter un effet", Modifier.weight(1f), taille = 13) { ouvert = k; choix = true }
+            } else {
+                Column(Modifier.weight(1f).clickable { ouvert = k; choix = false }) {
+                    Text(Inserts.NOMS[ins.type], color = Couleurs.Texte, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        (0 until 6).filter { Inserts.PARAMS[ins.type][it].isNotBlank() }.take(3).joinToString(" · ") { "${Inserts.PARAMS[ins.type][it]} ${Inserts.texte(ins.type, it, ins.p[it])}" },
+                        color = Couleurs.Texte2, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
                 }
-                if (ins.type != 0) {
-                    Choix(if (ins.actif) "ON" else "OFF", ins.actif, Modifier.width(64.dp), couleur = Couleurs.Vert, taille = 13) { ins.actif = !ins.actif; projet.appliquerInserts(t) }
-                    Bouton("↑", Modifier.width(44.dp), active = k > 0) { echangerInserts(projet, t, k, k - 1) }
+                Choix(if (ins.actif) "ON" else "OFF", ins.actif, Modifier.width(56.dp), couleur = Couleurs.Vert, taille = 12) { ins.actif = !ins.actif; projet.appliquerInserts(t) }
+                Bouton("↑", Modifier.width(40.dp), active = k > 0, taille = 13) { echangerInserts(projet, t, k, k - 1) }
+            }
+        }
+    }
+    if (ouvert >= 0) {
+        val k = ouvert
+        val ins = tr.inserts[k]
+        Dialog(onDismissRequest = { ouvert = -1 }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            Column(Modifier.fillMaxWidth(0.94f).heightIn(max = 620.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (choix || ins.type == 0) ChoixEffet(ins.type) { type ->
+                    ins.choisir(type)
+                    projet.appliquerInserts(t)
+                    choix = false
+                } else ModuleEffet(projet, t, k) { choix = true }
+                Bouton("Fermer", Modifier.fillMaxWidth(), taille = 13) { ouvert = -1 }
+            }
+        }
+    }
+}
+
+/** Fenêtre de choix : les effets rangés par famille. */
+@Composable
+private fun ChoixEffet(actuel: Int, choisir: (Int) -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Couleurs.Panneau).padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text("CHOISIR UN EFFET", color = Couleurs.Texte, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+        for ((nom, couleurs, types) in FAMILLES) {
+            Text(nom.uppercase(), color = couleurs.second, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            types.chunked(2).forEach { ligne ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for (ty in ligne) Box(
+                        Modifier.weight(1f).height(40.dp).clip(RoundedCornerShape(8.dp)).background(if (ty == actuel) couleurs.second else couleurs.first)
+                            .border(1.dp, couleurs.second.copy(alpha = 0.4f), RoundedCornerShape(8.dp)).clickable { choisir(ty) },
+                        contentAlignment = Alignment.Center,
+                    ) { Text(Inserts.NOMS[ty], color = if (ty == actuel) Color.White else Couleurs.Texte, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    if (ligne.size == 1) Spacer(Modifier.weight(1f))
                 }
             }
-            if (ins.type != 0) {
-                for (j in 0 until 6) {
-                    if (Inserts.PARAMS[ins.type][j].isBlank()) continue
-                    Reglage(Inserts.PARAMS[ins.type][j], ins.p[j], 0f..1f, Inserts.texte(ins.type, j, ins.p[j]), Inserts.DEFAUTS[ins.type][j]) {
+        }
+    }
+}
+
+/** Le module d'un effet : façade aux couleurs de sa famille, boutons rotatifs avec leur valeur. */
+@Composable
+private fun ModuleEffet(projet: Projet, t: Int, k: Int, changer: () -> Unit) {
+    val ins = projet.tracks[t].inserts[k]
+    val (_, couleurs, _) = famille(ins.type)
+    val encre = Color(0xFF26272A)
+    Facade("${Inserts.NOMS[ins.type].uppercase()} · INSERT ${k + 1}", couleurs.first, encre) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Choix(if (ins.actif) "ON" else "BYPASS", ins.actif, Modifier.weight(1f), couleur = Couleurs.Vert, taille = 12) { ins.actif = !ins.actif; projet.appliquerInserts(t) }
+            Bouton("Changer", Modifier.weight(1f), taille = 12) { changer() }
+            Bouton("Retirer", Modifier.weight(1f), taille = 12) { ins.choisir(0); projet.appliquerInserts(t) }
+        }
+        val params = (0 until 6).filter { Inserts.PARAMS[ins.type][it].isNotBlank() }
+        params.chunked(3).forEach { ligne ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                for (j in ligne) Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Potard(Inserts.PARAMS[ins.type][j].uppercase(), ins.p[j], 0f..1f, Inserts.DEFAUTS[ins.type][j], 64.dp, couleurs.second, encre) {
                         ins.p[j] = it
                         Mod.apprendre(projet, Cible(2, t, k, j))
                         projet.appliquerInserts(t)
                     }
+                    Text(Inserts.texte(ins.type, j, ins.p[j]), color = couleurs.second, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                 }
+                repeat(3 - ligne.size) { Spacer(Modifier.weight(1f)) }
             }
         }
+        Text("Glisse un bouton vers le haut ou la droite pour le tourner, double-touche pour le réglage de départ.", color = encre.copy(alpha = 0.6f), fontSize = 11.sp)
     }
 }
 

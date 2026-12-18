@@ -37,7 +37,7 @@ class InsertInfo {
 object Inserts {
     val NOMS = listOf(
         "Aucun", "Filtre", "EQ 3 bandes", "Compresseur", "Saturation", "Bitcrusher",
-        "Chorus", "Flanger", "Phaser", "Délai tempo", "Délai bande", "Réverbe plaque", "Transitoires", "Stéréo", "Trémolo / Auto-pan", "Sidechain", "Granulaire",
+        "Chorus", "Flanger", "Phaser", "Délai tempo", "Délai bande", "Réverbe plaque", "Transitoires", "Stéréo", "Trémolo / Auto-pan", "Sidechain", "Nuages (granulaire)",
     )
     /** Noms des 6 paramètres ; un nom vide = paramètre non utilisé (caché). */
     val PARAMS = listOf(
