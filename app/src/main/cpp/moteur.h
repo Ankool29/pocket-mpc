@@ -191,6 +191,17 @@ public:
     void reglerSynth(int t, int k, float v) { if (t >= 0 && t < NB_TRACKS && k >= 0 && k < NB_PARAMS_SYNTH) synth.p[t][k].store(v); }
     Synth synth;
     void ecouter(std::shared_ptr<Echantillon> e);
+    // Rééchantillonnage : la sortie générale enregistrée dans un tampon préparé par l'interface.
+    // État : 0 arrêt, 1 armé, 2 enregistre, 3 fini.
+    void resampleArmer(int maxImages, bool auPlay);
+    void resampleStop() { resStop.store(true, std::memory_order_release); }
+    int resampleEtat() const { return resEtat.load(std::memory_order_acquire); }
+    int resampleImages() const { return resImages.load(std::memory_order_acquire); }
+    float resampleFs() const { return resFs.load(); }
+    float resampleCrete() const { return resCrete.load(); }
+    std::vector<float> resampleLire();  // copie du son, puis retour à l'arrêt
+    // Retour d'entrée (monitoring) : le fil de l'enregistreur écrit, le fil audio lit.
+    void monitorEcrire(const float* st, int images);
     void toutVider();  // nouveau projet : plus aucun son, réglages des pads par défaut           // pré-écoute du Browser (nullptr = arrêter)
     void copier(int src, int dst, float debut, float fin);  // partage le son (chop)
     void regler(int pad, int param, float valeur);
@@ -289,6 +300,15 @@ private:
     std::shared_ptr<Echantillon> clicFort, clicFaible;
     std::shared_ptr<Echantillon> proprioEcoute;
     std::atomic<const Echantillon*> actifEcoute{nullptr};
+    std::vector<float> resBuf;
+    std::atomic<int> resEtat{0}, resImages{0};
+    std::atomic<bool> resAuPlay{false}, resStop{false};
+    std::atomic<float> resFs{48000.f}, resCrete{0.f};
+    static constexpr uint32_t MON_TAILLE = 16384;  // images
+    std::vector<float> monBuf = std::vector<float>(2 * MON_TAILLE);
+    std::atomic<uint32_t> monEcr{0}, monLec{0};
+    void traiterResample(float* out, int n, float fs);
+    void mixerMonitor(float* out, int n);
     std::vector<Retraite> retraites;
     std::mutex verrou;
     FileSPSC<Evenement, 4096> file;

@@ -52,7 +52,7 @@ Tout nouvel écran suit ces règles.
 | Live Control, MIDI Control, Key Ranges, Pad Color, Clip Matrix (333–505) | — | ✖ | Lié au matériel ou au live avancé. |
 | Effets (inserts et envois) | Page **FX** (onglets Inserts / Général) | ✅ | 4 inserts par track (filtre, EQ 3 bandes, compresseur, saturation, bitcrusher), ordre réglable ; réverbe et délai communs en envoi. |
 | Keygroup (synthé) | Page **Synth** (bouton SYNTH quand la track active est un keygroup) | ✅ | Plaits (Mutable Instruments, MIT) : 24 moteurs, Harmoniques / Timbre / Morph, LPG ou ADSR, 8 voix poly ou mono, OUT/AUX, vélocité → timbre ; gammes et tonique sur les pads ; relâchement note par note. |
-| Sampler (enregistrement) | Page **Sampler** | ✅ | Depuis Pad Edit : entrée micro ou USB, vumètre, seuil avec pré-roulement ou départ immédiat, durée max, normaliser, couper le silence final, écouter puis garder dans le pad. |
+| Sampler (enregistrement) | Page **Sampler** | ✅ | Depuis Pad Edit : entrée micro ou USB, vumètre, seuil avec pré-roulement ou départ immédiat, durée max, normaliser, couper le silence final, écouter puis garder dans le pad. Ajouts : gain d'entrée, stéréo/gauche/droite, écoute de l'entrée, rééchantillonnage de la sortie (tout de suite ou au PLAY), rognage à la main, fondus, inverser, « Garder + Chop ». |
 | Q-Links | Remplacés par la page **Mod** (E16) | ✖ | Les 16 encodeurs assignables les remplacent. |
 | DrumSynth (452) et instruments | Tracks **keygroup** | ✅ | Moteurs de synthèse libres : Plaits, Open303, msfa (DX7). Voir la liste dans la mémoire du projet. |
 | Pages propres à l'app | Tempo, Édit (track) | ✅ / 🟡 | Tempo : BPM, tap, quantification, swing, longueur, métronome. Édit : nom et type de la track. |
@@ -101,7 +101,7 @@ Futures améliorations (par ordre proposé) :
 2. Export des kits `.xpm` pour la MPC One+ (attend un fichier exemple).
 3. Export MIDI d'une séquence.
 4. Traitements de sample : normaliser, fondus, inverser, silence, étirement temporel.
-5. Rééchantillonnage de la sortie dans un pad.
+5. ~~Rééchantillonnage de la sortie dans un pad~~ (fait).
 6. Clouds en effet, Elements, moteur DX7 (msfa).
 7. Indicateur de charge du processeur.
 8. Swing par track, courbe de vélocité, couleurs de pads.

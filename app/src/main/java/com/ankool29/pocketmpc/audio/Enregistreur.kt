@@ -36,6 +36,9 @@ class Enregistreur {
         private set
 
     @Volatile private var seuil = 0f
+    @Volatile var gain = 1f // gain d'entrée (linéaire)
+    @Volatile var canal = 0 // 0 stéréo, 1 gauche seule, 2 droite seule
+    @Volatile var monitoring = false
     @Volatile private var maxImages = 30 * FREQ
     @Volatile private var marche = false
     @Volatile private var demandeArme = false
@@ -96,12 +99,15 @@ class Enregistreur {
                     val st = FloatArray(images * 2)
                     var pic = 0f
                     for (i in 0 until images) {
-                        val g = tampon[i * canaux]
-                        val d = if (canaux == 2) tampon[i * canaux + 1] else g
+                        val gb = tampon[i * canaux] * gain
+                        val db = (if (canaux == 2) tampon[i * canaux + 1] else tampon[i * canaux]) * gain
+                        val g = if (canal == 2) db else gb
+                        val d = if (canal == 1) gb else db
                         st[2 * i] = g
                         st[2 * i + 1] = d
                         pic = max(pic, max(abs(g), abs(d)))
                     }
+                    if (monitoring) Moteur.monitor(st, images)
                     crete = max(pic, crete * 0.85f)
                     niveau = crete
                     if (demandeStop) {
@@ -169,6 +175,13 @@ class Enregistreur {
 
     fun recommencer() { resultat = null; etat = ARRETE }
 
+    /** Son venu d'ailleurs (rééchantillonnage) : prêt à être édité et gardé. */
+    fun deposer(d: FloatArray) {
+        resultat = d
+        secondes = d.size / 2 / FREQ.toFloat()
+        etat = FINI
+    }
+
     fun arreterEcoute() {
         marche = false
         fil?.join(500)
@@ -185,6 +198,49 @@ object Traitement {
         if (pic < 1e-5f) return d
         val g = 0.966f / pic
         return FloatArray(d.size) { d[it] * g }
+    }
+
+    /** Garde la partie entre [debut] et [fin] (fractions 0..1). */
+    fun rogner(d: FloatArray, debut: Float, fin: Float): FloatArray {
+        val n = d.size / 2
+        val a = (debut.coerceIn(0f, 1f) * n).toInt()
+        val b = maxOf(a + 1, (fin.coerceIn(0f, 1f) * n).toInt()).coerceAtMost(n)
+        return if (a == 0 && b == n) d else d.copyOfRange(2 * a, 2 * b)
+    }
+
+    /** Son à l'envers. */
+    fun inverser(d: FloatArray): FloatArray {
+        val n = d.size / 2
+        return FloatArray(d.size) { k -> d[2 * (n - 1 - k / 2) + k % 2] }
+    }
+
+    /** Fondus d'entrée et de sortie, en millisecondes. */
+    fun fondus(d: FloatArray, msEntree: Float, msSortie: Float): FloatArray {
+        val n = d.size / 2
+        val fe = minOf(n, (msEntree * Enregistreur.FREQ / 1000f).toInt())
+        val fs = minOf(n, (msSortie * Enregistreur.FREQ / 1000f).toInt())
+        if (fe == 0 && fs == 0) return d
+        val r = d.copyOf()
+        for (i in 0 until fe) { val g = i / fe.toFloat(); r[2 * i] *= g; r[2 * i + 1] *= g }
+        for (i in 0 until fs) { val g = i / fs.toFloat(); val j = n - 1 - i; r[2 * j] *= g; r[2 * j + 1] *= g }
+        return r
+    }
+
+    /** Change la fréquence d'échantillonnage (interpolation linéaire). */
+    fun versFreq(d: FloatArray, de: Int, vers: Int): FloatArray {
+        if (de == vers || de <= 0) return d
+        val n = d.size / 2
+        val m = (n.toLong() * vers / de).toInt()
+        val r = FloatArray(2 * m)
+        for (i in 0 until m) {
+            val x = i.toDouble() * de / vers
+            val a = x.toInt().coerceAtMost(n - 1)
+            val b = (a + 1).coerceAtMost(n - 1)
+            val t = (x - a).toFloat()
+            r[2 * i] = d[2 * a] + (d[2 * b] - d[2 * a]) * t
+            r[2 * i + 1] = d[2 * a + 1] + (d[2 * b + 1] - d[2 * a + 1]) * t
+        }
+        return r
     }
 
     /** Coupe le silence (sous [seuil]) à la fin, avec 50 ms de marge. */

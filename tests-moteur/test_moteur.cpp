@@ -93,6 +93,25 @@ int main() {
       m.repeatFin(0); m.repeatFin(1); m.repeatFin(2); for (int i = 0; i < 400; i++) m.rendre(b, 256, 48000.f);
       VERIFIER(e > 1.0 && m.synth.voixActives() == 0, "arpège : énergie %.1f, voix après relâche %d", e, m.synth.voixActives()); }
 
+    // 10. Rééchantillonnage au PLAY : attend la lecture, enregistre, s'arrête au STOP
+    { Moteur m; m.definir(0, sonKit(0)); m.definirMetronome(0); float b[2 * 256];
+      auto s = std::make_shared<Sequence>(); s->longueur = 96; s->notes = {{0, 0, 1.f, 24, -1, 0.f}}; m.publierSequence(0, s);
+      m.resampleArmer(48000 * 5, true);
+      for (int i = 0; i < 10; i++) m.rendre(b, 256, 48000.f);
+      const int attente = m.resampleEtat();
+      m.demarrerLecture(false); for (int i = 0; i < 100; i++) m.rendre(b, 256, 48000.f);
+      const int pendant = m.resampleEtat();
+      m.arreterLecture(); for (int i = 0; i < 4; i++) m.rendre(b, 256, 48000.f);
+      const int apres = m.resampleEtat();
+      auto d = m.resampleLire(); double e = 0; for (float x : d) e += x * x;
+      VERIFIER(attente == 1 && pendant == 2 && apres == 3 && d.size() >= 2 * 25600 && e > 1.0 && m.resampleEtat() == 0,
+               "rééchantillonnage : états %d %d %d, %d images, énergie %.1f", attente, pendant, apres, (int)d.size() / 2, e); }
+    // 11. Retour d'entrée : le son écrit ressort, sans dépasser 1
+    { Moteur m; float in[2 * 256]; for (int i = 0; i < 512; i++) in[i] = 0.5f; float b[2 * 256];
+      m.monitorEcrire(in, 256); m.rendre(b, 256, 48000.f); float c = 0; for (float x : b) c = std::max(c, std::fabs(x));
+      m.rendre(b, 256, 48000.f); float c2 = 0; for (float x : b) c2 = std::max(c2, std::fabs(x));
+      VERIFIER(c > 0.3f && c <= 1.f && c2 < 1e-6f, "écoute de l'entrée : crête %.3f puis %.3f", c, c2); }
+
     printf("\n%s (%d échec%s)\n", echecs ? "TESTS DU MOTEUR EN ÉCHEC" : "Tous les tests du moteur passent", echecs, echecs > 1 ? "s" : "");
     return echecs ? 1 : 0;
 }

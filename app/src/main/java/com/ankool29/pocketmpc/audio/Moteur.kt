@@ -63,6 +63,13 @@ object Moteur {
     /** Pré-écoute d'un son du Browser, hors des tracks. */
     external fun ecouter(donnees: FloatArray, frequence: Float)
     external fun arreterEcoute()
+    /** Rééchantillonnage de la sortie : armer (tout de suite ou au PLAY), arrêter, état [état, images, fréquence, crête], lire. */
+    external fun resampleArmer(secondes: Int, auPlay: Boolean)
+    external fun resampleStop()
+    external fun resampleEtat(): FloatArray
+    external fun resampleLire(): FloatArray
+    /** Retour d'entrée : son stéréo entrelacé envoyé vers la sortie. */
+    external fun monitor(donnees: FloatArray, images: Int)
     external fun copier(src: Int, dst: Int, debut: Float, fin: Float)
     external fun vider(pad: Int)
 

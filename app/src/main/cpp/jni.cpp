@@ -54,6 +54,11 @@ public:
         }
     }
 
+    int frequence() {
+        std::lock_guard<std::mutex> l(verrou);
+        return flux ? flux->getSampleRate() : 0;
+    }
+
     float latence() {
         std::lock_guard<std::mutex> l(verrou);
         if (!flux) return -1.f;
@@ -182,6 +187,21 @@ JNIEXPORT void JNICALL FN(ecouter)(JNIEnv* env, jobject, jfloatArray donnees, jf
     gMoteur.ecouter(e);
 }
 JNIEXPORT void JNICALL FN(arreterEcoute)(JNIEnv*, jobject) { gMoteur.ecouter(nullptr); }
+JNIEXPORT void JNICALL FN(resampleArmer)(JNIEnv*, jobject, jint secondes, jboolean auPlay) {
+    float fs = 48000.f;
+    { auto l = gSortie.frequence(); if (l > 0) fs = (float)l; }
+    gMoteur.resampleArmer((int)(secondes * fs), auPlay);
+}
+JNIEXPORT void JNICALL FN(resampleStop)(JNIEnv*, jobject) { gMoteur.resampleStop(); }
+JNIEXPORT jfloatArray JNICALL FN(resampleEtat)(JNIEnv* env, jobject) {
+    return versJava(env, {(float)gMoteur.resampleEtat(), (float)gMoteur.resampleImages(), gMoteur.resampleFs(), gMoteur.resampleCrete()});
+}
+JNIEXPORT jfloatArray JNICALL FN(resampleLire)(JNIEnv* env, jobject) { return versJava(env, gMoteur.resampleLire()); }
+JNIEXPORT void JNICALL FN(monitor)(JNIEnv* env, jobject, jfloatArray donnees, jint images) {
+    jfloat* d = env->GetFloatArrayElements(donnees, nullptr);
+    gMoteur.monitorEcrire(d, images);
+    env->ReleaseFloatArrayElements(donnees, d, JNI_ABORT);
+}
 JNIEXPORT void JNICALL FN(chargerSonKit)(JNIEnv*, jobject, jint pad, jint indice) { gMoteur.definir(pad, sonKit(indice)); }
 JNIEXPORT void JNICALL FN(copier)(JNIEnv*, jobject, jint src, jint dst, jfloat debut, jfloat fin) {
     gMoteur.copier(src, dst, debut, fin);

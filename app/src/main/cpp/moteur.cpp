@@ -870,6 +870,71 @@ void Moteur::traiterDelai(float* out, int n, double spt) {
     }
 }
 
+// ---------- Rééchantillonnage et retour d'entrée ----------
+
+void Moteur::resampleArmer(int maxImages, bool auPlay) {
+    const int e = resEtat.load(std::memory_order_acquire);
+    if (e == 1 || e == 2) return;
+    resBuf.assign((size_t)std::max(1, maxImages) * 2, 0.f);  // fil d'interface : le fil audio n'y touche pas à l'arrêt
+    resImages.store(0);
+    resCrete.store(0.f);
+    resStop.store(false);
+    resAuPlay.store(auPlay);
+    resEtat.store(1, std::memory_order_release);
+}
+
+std::vector<float> Moteur::resampleLire() {
+    std::vector<float> r;
+    if (resEtat.load(std::memory_order_acquire) != 3) return r;
+    r.assign(resBuf.begin(), resBuf.begin() + 2 * (size_t)resImages.load());
+    resEtat.store(0, std::memory_order_release);
+    return r;
+}
+
+void Moteur::traiterResample(float* out, int n, float fs) {
+    int e = resEtat.load(std::memory_order_acquire);
+    if (e == 1) {
+        if (resStop.exchange(false)) { resEtat.store(0, std::memory_order_release); return; }
+        if (resAuPlay.load() && !lecture) return;
+        resFs.store(fs);
+        resEtat.store(2, std::memory_order_release);
+        e = 2;
+    }
+    if (e != 2) return;
+    const int pos = resImages.load(std::memory_order_relaxed);
+    const int cap = (int)(resBuf.size() / 2);
+    const int k = std::max(0, std::min(n, cap - pos));
+    float c = resCrete.load() * 0.9f;
+    for (int i = 0; i < 2 * k; ++i) { resBuf[2 * (size_t)pos + i] = out[i]; c = std::max(c, std::fabs(out[i])); }
+    resCrete.store(c);
+    resImages.store(pos + k, std::memory_order_release);
+    if (pos + k >= cap || resStop.exchange(false) || (resAuPlay.load() && !lecture)) resEtat.store(3, std::memory_order_release);
+}
+
+void Moteur::monitorEcrire(const float* st, int images) {
+    const uint32_t ecr = monEcr.load(std::memory_order_relaxed), lec = monLec.load(std::memory_order_acquire);
+    if (ecr - lec + (uint32_t)images > MON_TAILLE) return;  // plein : on saute ce morceau
+    for (int i = 0; i < images; ++i) {
+        const uint32_t j = (ecr + (uint32_t)i) % MON_TAILLE;
+        monBuf[2 * j] = st[2 * i];
+        monBuf[2 * j + 1] = st[2 * i + 1];
+    }
+    monEcr.store(ecr + (uint32_t)images, std::memory_order_release);
+}
+
+void Moteur::mixerMonitor(float* out, int n) {
+    const uint32_t ecr = monEcr.load(std::memory_order_acquire);
+    uint32_t lec = monLec.load(std::memory_order_relaxed);
+    if (ecr - lec > 4096) lec = ecr - 1024;  // trop de retard accumulé : on rattrape
+    const int k = (int)std::min<uint32_t>((uint32_t)n, ecr - lec);
+    for (int i = 0; i < k; ++i) {
+        const uint32_t j = (lec + (uint32_t)i) % MON_TAILLE;
+        out[2 * i] = std::clamp(out[2 * i] + monBuf[2 * j], -1.f, 1.f);
+        out[2 * i + 1] = std::clamp(out[2 * i + 1] + monBuf[2 * j + 1], -1.f, 1.f);
+    }
+    monLec.store(lec + (uint32_t)k, std::memory_order_release);
+}
+
 void Moteur::rendre(float* out, int n, float fs) {
     traiterEvenements(fs);
     std::fill(out, out + 2 * n, 0.f);
@@ -928,6 +993,8 @@ void Moteur::rendre(float* out, int n, float fs) {
         float x = std::clamp(out[i] * vol, -1.5f, 1.5f);
         out[i] = x - x * x * x / 6.75f;
     }
+    traiterResample(out, n, fs);
+    mixerMonitor(out, n);  // l'entrée écoutée n'est pas rééchantillonnée
     tickAffiche.store(lecture ? (int64_t)std::floor(posTicks) : 0);
     tourAffiche.store(tour);
     absAffiche.store(posAbs);
