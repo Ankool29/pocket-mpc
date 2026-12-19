@@ -260,6 +260,9 @@ public:
     void copierDepuis(Moteur& src);
     std::vector<int16_t> rendreHorsLigne(bool song, int tours, float fs);
     std::vector<int16_t> rendrePad(int pad, float fs);
+    // Une track seule sur une boucle de la séquence (la 2e, pour garder la traîne de la 1re) : export vers la MPC
+    std::vector<int16_t> rendreTrack(int seq, int track, float fs);
+    int soloExport = -1;
     // --- Fil audio ---
     void rendre(float* sortie, int images, float frequenceSortie);
 

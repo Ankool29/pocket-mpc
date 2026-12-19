@@ -1,5 +1,7 @@
 package com.ankool29.pocketmpc.ui
 
+import com.ankool29.pocketmpc.modele.ExportMpc
+
 import android.content.Context
 import android.net.Uri
 import androidx.compose.runtime.DisposableEffect
@@ -339,6 +341,26 @@ internal fun PageFxGeneral(projet: Projet) {
             }
         }
     }
+    var etapeMpc by remember { mutableStateOf("") }
+    fun exportMpc(uri: Uri, kit: Boolean) {
+        occupe = true
+        scope.launch {
+            val ex = ExportMpc(ctx, projet)
+            val res = withContext(Dispatchers.IO) {
+                try {
+                    if (kit) ex.exporterKit(uri, projet.trackActive)
+                    else ex.exporterProjet(uri) { t -> scope.launch { etapeMpc = t } }
+                } catch (e: Exception) {
+                    ExportMpc.Resultat(false, "Export impossible : ${e.message}")
+                }
+            }
+            etapeMpc = ""
+            occupe = false
+            message(res.message)
+        }
+    }
+    val lanceurMpc = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> if (uri != null) exportMpc(uri, false) }
+    val lanceurKit = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> if (uri != null) exportMpc(uri, true) }
     val fx = projet.fx
     Aide("Réverbe et délai communs, alimentés par les envois des pads et des tracks.")
     Titre("Réverbe")
@@ -368,6 +390,11 @@ internal fun PageFxGeneral(projet: Projet) {
         lanceurDossier.launch(null)
     }
     Aide(if (occupe) "Export en cours…" else "Un WAV par pad de la track active, avec ses réglages, à charger sur ta MPC One+.")
+
+    Titre("Vers la MPC")
+    Bouton("Exporter le projet (.xpj)", Modifier.fillMaxWidth(), couleur = Couleurs.Accent, active = !occupe) { lanceurMpc.launch(null) }
+    Bouton("Exporter le kit de la track active (.xpm)", Modifier.fillMaxWidth(), active = !occupe) { lanceurKit.launch(null) }
+    Aide(etapeMpc.ifBlank { "Choisis un dossier (carte SD ou clé USB de la MPC, ou le téléphone). Le projet arrive en <nom>.xpj avec son dossier <nom>_[ProjectData] : garde-les côte à côte. Les tracks de batterie gardent leurs notes ; les synthés deviennent des pistes audio rendues séquence par séquence." })
 }
 
 // ---------- Édit (paramètres de la track) ----------

@@ -98,7 +98,7 @@ Fait (lot fiabilité) :
 
 Futures améliorations (par ordre proposé) :
 1. MIDI USB : horloge avec l'OXI One, notes en entrée, sortie vers le Bluebox.
-2. Export des kits `.xpm` pour la MPC One+ (attend un fichier exemple).
+2. ~~Export vers la MPC~~ (fait : projet .xpj + [ProjectData], kit .xpm XML) — à valider sur la MPC One+.
 3. Export MIDI d'une séquence.
 4. Traitements de sample : normaliser, fondus, inverser, silence, étirement temporel.
 5. ~~Rééchantillonnage de la sortie dans un pad~~ (fait).
@@ -113,3 +113,8 @@ Inserts ajoutés (6 réglages max, mémoire allouée par le fil d'interface) : C
 
 ## Polysynthé analogique (18 décembre 2026)
 Source « Analogique » des tracks keygroup (code maison) : 8 voix, 2 oscillateurs (triangle, scie, impulsion avec largeur), octave et désaccord de l'osc 2, sub, bruit, unisson (3 copies), filtre en échelle 24 dB (TPT, entrée saturée, drive), enveloppe de filtre et de volume ADSR, LFO (hauteur, filtre, largeur), glide, mono/poly avec legato, chorus stéréo par track. Façade à boutons rotatifs.
+
+## Export MPC (19 décembre 2026)
+Modèle tiré d'un vrai projet MPC 3.11 (assets/mpc/modele.json.gz : en-tête « ACVS », JSON compressé gzip, 960 pulsations par noire).
+- Projet : tracks drum → programmes de batterie 128 pads (sons des pads rendus avec leurs réglages) + notes (note = noteForPad, vélocité, durée, probabilité, ratchet) ; tracks keygroup → pistes audio, rendu d'une track seule sur la 2e boucle de chaque séquence. Limites : rangées OXI de longueurs différentes, Song, effets d'insert des tracks drum (rendus dans les sons des pads seulement pour les envois), automations.
+- Kit : .xpm XML (format MPC 2.x, relu par la MPC 3.x) + WAV dans le même dossier.

@@ -418,6 +418,12 @@ JNIEXPORT jboolean JNICALL FN(exporterWav)(JNIEnv*, jobject, jint fd, jboolean s
     return ecrireWav(fd, m->rendreHorsLigne(song, tours, 48000.f), 48000);
 }
 
+JNIEXPORT jboolean JNICALL FN(exporterTrack)(JNIEnv*, jobject, jint fd, jint seq, jint track) {
+    auto m = std::make_unique<Moteur>();
+    m->copierDepuis(gMoteur);
+    return ecrireWav(fd, m->rendreTrack(seq, track, 48000.f), 48000);
+}
+
 JNIEXPORT jboolean JNICALL FN(exporterPad)(JNIEnv*, jobject, jint fd, jint pad) {
     auto m = std::make_unique<Moteur>();
     m->copierDepuis(gMoteur);

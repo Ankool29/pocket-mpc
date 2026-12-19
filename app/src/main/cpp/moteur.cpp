@@ -299,6 +299,20 @@ std::vector<int16_t> Moteur::rendreHorsLigne(bool modeSongExport, int tours, flo
     return res;
 }
 
+std::vector<int16_t> Moteur::rendreTrack(int seq, int track, float fs) {
+    seq = std::clamp(seq, 0, NB_SEQ - 1);
+    const Sequence* s = sequences[seq].load(std::memory_order_acquire);
+    if (!s) return {};
+    const double bpm = std::clamp((double)s->bpm, 20.0, 300.0);
+    const int64_t L = (int64_t)std::llround(s->longueur * 60.0 / (bpm * (TICKS_MESURE / 4)) * fs);
+    seqDemandee.store(seq);
+    soloExport = track;
+    std::vector<int16_t> tout = rendreHorsLigne(false, 2, fs);
+    soloExport = -1;
+    if (L <= 0 || (int64_t)tout.size() < 4 * L) return tout;
+    return std::vector<int16_t>(tout.begin() + 2 * L, tout.begin() + 4 * L);
+}
+
 std::vector<int16_t> Moteur::rendrePad(int pad, float fs) {
     std::vector<int16_t> res;
     if (!valide(pad) || !actifs[pad].load()) return res;
@@ -784,6 +798,7 @@ void Moteur::mixer(float* out, float* rev, float* del, int n, float fs) {
             if (params[v.pad][MUTE].load() >= 0.5f || (soloPads[tr].load() && params[v.pad][SOLO].load() < 0.5f)) gp = 0.f;
             er = params[v.pad][ENV_REV].load() * gt;  // envois des pads : avant les inserts, coupés avec la track
             ed = params[v.pad][ENV_DEL].load() * gt;
+            if (soloExport >= 0 && tr != soloExport) er = ed = 0.f;  // export d'une track seule
             trackSonne[tr] = true;
             float f = params[v.pad][FILTRE].load();
             if (f < 0.999f) {
@@ -858,6 +873,7 @@ void Moteur::mixer(float* out, float* rev, float* del, int n, float fs) {
     const float bpmIns = (float)std::clamp(seqTempo ? (double)seqTempo->bpm : 120.0, 20.0, 300.0);
     // Bus des tracks : inserts, puis volume, balance et envois de la track (après les inserts).
     for (int t = 0; t < NB_TRACKS; ++t) {
+        if (soloExport >= 0 && t != soloExport) { trackSonne[t] = false; continue; }
         bool inserts = false;
         for (int k = 0; k < NB_INSERTS; ++k) inserts |= insType[t][k].load(std::memory_order_relaxed) != 0;
         if (!trackSonne[t] && !inserts) continue;

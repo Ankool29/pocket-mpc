@@ -147,6 +147,16 @@ int main() {
       m.relacher(64); for (int i = 0; i < 600; i++) m.rendre(b, 256, 48000.f);
       VERIFIER(!nan && e > 10.0 && crete < 1.f && pendant == 4 && m.synth.voixActives() == 0, "analogique : énergie %.1f, crête %.3f, voix %d puis %d", e, crete, pendant, m.synth.voixActives()); }
 
+    // 15. Rendu d'une track seule (export MPC) : longueur exacte d'une boucle, les autres tracks muettes
+    { Moteur m; m.definir(0, sonKit(0)); m.definir(64, sonKit(1));
+      auto s = std::make_shared<Sequence>(); s->longueur = 384; s->bpm = 120.f; s->notes = {{0, 0, 1.f, 24, -1, 0.f}, {96, 64, 1.f, 24, -1, 0.f}};
+      m.publierSequence(0, s);
+      auto a = m.rendreTrack(0, 0, 48000.f);
+      Moteur m2; m2.definir(0, sonKit(0)); m2.publierSequence(0, s);
+      auto b = m2.rendreTrack(0, 1, 48000.f);
+      double ea = 0, eb = 0; for (auto x : a) ea += std::fabs((double)x); for (auto x : b) eb += std::fabs((double)x);
+      VERIFIER(a.size() == 2 * 96000 && ea > 1000 && eb == 0, "rendu d'une track : %d images, track jouée %.0f, track vide %.0f", (int)a.size() / 2, ea, eb); }
+
     printf("\n%s (%d échec%s)\n", echecs ? "TESTS DU MOTEUR EN ÉCHEC" : "Tous les tests du moteur passent", echecs, echecs > 1 ? "s" : "");
     return echecs ? 1 : 0;
 }

@@ -143,4 +143,6 @@ object Moteur {
     // Export WAV 48 kHz 16 bits (le descripteur est fermé par le moteur)
     external fun exporterWav(fd: Int, song: Boolean, tours: Int): Boolean
     external fun exporterPad(fd: Int, pad: Int): Boolean
+    /** Une track seule sur une boucle de la séquence [seq] (export vers la MPC). */
+    external fun exporterTrack(fd: Int, seq: Int, track: Int): Boolean
 }
