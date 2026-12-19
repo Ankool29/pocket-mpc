@@ -124,7 +124,8 @@ object Gammes {
     fun accord(local: Int, octave: Int, gamme: Int, tonique: Int): Float {
         val iv = INTERVALLES.getOrElse(gamme) { INTERVALLES[0] }
         if (gamme == 0) return (local + 12 * octave + tonique).toFloat()
-        return (tonique + iv[local % iv.size] + 12 * (octave + local / iv.size)).toFloat()
+        // floorMod / floorDiv : les degrés négatifs (sous la tonique) restent valides
+        return (tonique + iv[Math.floorMod(local, iv.size)] + 12 * (octave + Math.floorDiv(local, iv.size))).toFloat()
     }
 
     // Accords sur un pad : en gamme, empilement de degrés ; en chromatique, intervalles en demi-tons.

@@ -242,7 +242,7 @@ internal fun PageSequenceurOxi(projet: Projet, etat: EtatUi) {
             return
         }
         if (o.pageEnc == 1) when (e) {
-            2 -> if (kg) o.decal += d else o.groupe = (o.groupe - d).coerceIn(0, 7)
+            2 -> if (kg) o.decal = (o.decal + d).coerceIn(-21, 28) else o.groupe = (o.groupe - d).coerceIn(0, 7)
             0 -> if (o.choisi != null && kg) changer(false) { it.copy(accord = it.accord + 12f * d) } else if (kg) etat.octave = (etat.octave + d).coerceIn(-3, 3)
             1 -> o.choisi?.let { (pad, st) -> val p = ligneDe(pad).pas; changer(false) { n -> n.copy(tick = (n.tick + d * maxOf(1, p / 12)).coerceIn(st * p - p * 45 / 100, st * p + p * 45 / 100)) } }
         } else when (e) {
@@ -319,8 +319,8 @@ internal fun PageSequenceurOxi(projet: Projet, etat: EtatUi) {
             Row(rang, horizontalArrangement = Arrangement.spacedBy(4.dp)) { for (p in 0..1) B("${(p + 1) * 16}", o.page == p) { o.page = p } }
             Row(rang, horizontalArrangement = Arrangement.spacedBy(4.dp)) { for (p in 2..3) B("${(p + 1) * 16}", o.page == p) { o.page = p } }
             Row(rang, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                B("▲") { if (kg) o.decal += 1 else o.groupe = (o.groupe - 1).coerceAtLeast(0) }
-                B("▼") { if (kg) o.decal -= 1 else o.groupe = (o.groupe + 1).coerceAtMost(7) }
+                B("▲") { if (kg) o.decal = (o.decal + 1).coerceAtMost(28) else o.groupe = (o.groupe - 1).coerceAtLeast(0) }
+                B("▼") { if (kg) o.decal = (o.decal - 1).coerceAtLeast(-21) else o.groupe = (o.groupe + 1).coerceAtMost(7) }
             }
             Row(rang) { B("PISTE", o.fenetre == 2) { o.fenetre = 2 } }
             Row(rang) { B("OUTILS", o.fenetre == 3) { o.fenetre = 3 } }
