@@ -117,6 +117,7 @@ void Moteur::ecouter(std::shared_ptr<Echantillon> e) {
 }
 
 void Moteur::toutVider() {
+    for (int i = 0; i < NB_BOUCLES; ++i) looper.vider(i);
     std::lock_guard<std::mutex> l(verrou);
     file.pousser({VIDER_TOUT, -1, 0.f, -1.f, -1.f});  // une seule commande : toutes les voix s'arrêtent net
     for (int p = 0; p < NB_PADS; ++p) {
@@ -278,6 +279,7 @@ void Moteur::copierDepuis(Moteur& src) {
         soloPads[t].store(src.soloPads[t].load());
     }
     seqDemandee.store(src.seqDemandee.load());
+    looper.copierDepuis(src.looper);
 }
 
 static void versEntiers(const float* buf, int n, std::vector<int16_t>& res) {
@@ -508,6 +510,7 @@ bool Moteur::repeatsActifs() const {
 
 void Moteur::arreterInterne(float fs) {
     lecture = false;
+    looper.surStop();
     for (int p = 0; p < NB_PADS; ++p)
         if (relacheA[p] >= 0) { relacherPad(p, fs, relache(p)); relacheA[p] = -1; }
     for (int i = 0; i < nbRelSynth; ++i) synth.noteOff(relSynth[i].t, relSynth[i].note);
@@ -554,6 +557,7 @@ void Moteur::traiterEvenements(float fs) {
                     if (v.active && v.pad == e.pad) v.active = false;
                 break;
             case DECOMPTE:
+                compteFini.store(false);
                 compteActif = e.pad > 0;
                 compteTotal = compteRestant = std::max(0, e.pad);
                 compteAttente = 0.0;
@@ -567,6 +571,8 @@ void Moteur::traiterEvenements(float fs) {
                 break;
             case DEMARRER: {
                 lecture = true;
+                looper.surPlay();
+                if (compteActif) { compteActif = false; compteAffiche.store(0); }
                 ++tour;
                 etapeSong = 0;
                 repetSong = 0;
@@ -709,6 +715,7 @@ void Moteur::tick(int64_t t, float fs) {
     }
     declencherRepeats(t, fs, t >= 0 && !songActif && enregistrement.load());
     if (t < 0) return;  // décompte
+    if (t % TICKS_MESURE == 0) barreIci = true;
     ++posAbs;
     const Sequence* s = seqCourante();
     if (!s) return;
@@ -857,7 +864,7 @@ void Moteur::mixer(float* out, float* rev, float* del, int n, float fs) {
             s[0] *= gp;
             s[1] *= gp;
             pic = std::max(pic, std::max(std::fabs(s[0]), std::fabs(s[1])) * gt);
-            float* dst = tr >= 0 ? busTrack[tr] : out;  // les pads passent par le bus de leur track
+            float* dst = tr >= 0 ? busTrack[tr] : busClic;  // les pads passent par le bus de leur track
             dst[2 * i] += s[0];
             dst[2 * i + 1] += s[1];
             if (er > 0.f) { rev[2 * i] += s[0] * er; rev[2 * i + 1] += s[1] * er; }
@@ -987,17 +994,44 @@ void Moteur::monitorEcrire(const float* st, int images) {
     monEcr.store(ecr + (uint32_t)images, std::memory_order_release);
 }
 
-void Moteur::mixerMonitor(float* out, int n) {
+void Moteur::lireEntree(int n) {
+    n = std::min(n, ENTREE_MAX);
+    std::fill(busEntree, busEntree + 2 * n, 0.f);
     const uint32_t ecr = monEcr.load(std::memory_order_acquire);
     uint32_t lec = monLec.load(std::memory_order_relaxed);
     if (ecr - lec > 4096) lec = ecr - 1024;  // trop de retard accumulé : on rattrape
-    const int k = (int)std::min<uint32_t>((uint32_t)n, ecr - lec);
-    for (int i = 0; i < k; ++i) {
-        const uint32_t j = (lec + (uint32_t)i) % MON_TAILLE;
-        out[2 * i] = std::clamp(out[2 * i] + monBuf[2 * j], -1.f, 1.f);
-        out[2 * i + 1] = std::clamp(out[2 * i + 1] + monBuf[2 * j + 1], -1.f, 1.f);
+    if (!monAmorce && ecr - lec >= 512) monAmorce = true;  // petite avance pour éviter les trous
+    if (monAmorce) {
+        const int k = (int)std::min<uint32_t>((uint32_t)n, ecr - lec);
+        if (k < n) monAmorce = false;
+        for (int i = 0; i < k; ++i) {
+            const uint32_t j = (lec + (uint32_t)i) % MON_TAILLE;
+            busEntree[2 * i] = monBuf[2 * j];
+            busEntree[2 * i + 1] = monBuf[2 * j + 1];
+        }
+        lec += (uint32_t)k;
     }
-    monLec.store(lec + (uint32_t)k, std::memory_order_release);
+    monLec.store(lec, std::memory_order_release);
+}
+
+void Moteur::mixerMonitor(float* out, int n) {
+    if (!monitorAudible.load(std::memory_order_relaxed)) return;
+    for (int i = 0; i < 2 * std::min(n, ENTREE_MAX); ++i) out[i] = std::clamp(out[i] + busEntree[i], -1.f, 1.f);
+}
+
+bool Moteur::looperArmer(int i, int mesures, bool entree, float fs) {
+    if (i < 0 || i >= NB_BOUCLES) return false;
+    const Sequence* s = seqCourante();
+    const double bpm = std::clamp(s ? (double)s->bpm : 120.0, 20.0, 300.0);
+    const int images = mesures > 0 ? (int)std::llround(mesures * (TICKS_MESURE / PPQN) * 60.0 / bpm * fs) : (int)(60 * fs);
+    // Rien ne tourne : une mesure de décompte avant une prise calée
+    bool seul = !lectureAffichee.load();
+    const auto e = looper.etats(fs);
+    for (int k = 0; k < NB_BOUCLES; ++k) seul = seul && e[8 * k] != Looper::LECTURE && e[8 * k] != Looper::DUB;
+    const bool compte = mesures > 0 && seul;
+    if (!looper.armer(i, mesures, images, entree, compte, (float)bpm)) return false;
+    if (compte) decompte(TICKS_MESURE / PPQN, (float)bpm);
+    return true;
 }
 
 // Clics du décompte (premier temps de chaque mesure plus fort), puis signal de départ un temps après le dernier.
@@ -1014,6 +1048,7 @@ void Moteur::avancerDecompte(int n, float fs) {
             compteActif = false;
             compteAffiche.store(0);
             compteFini.store(true);
+            looper.surDecompteFini();
         }
     }
     compteAttente -= n;
@@ -1022,6 +1057,7 @@ void Moteur::avancerDecompte(int n, float fs) {
 void Moteur::rendre(float* out, int n, float fs) {
     traiterEvenements(fs);
     avancerDecompte(n, fs);
+    lireEntree(n);
     std::fill(out, out + 2 * n, 0.f);
     int fait = 0;
     while (fait < n) {
@@ -1035,11 +1071,15 @@ void Moteur::rendre(float* out, int n, float fs) {
         float* o = out + 2 * fait;
         std::fill(busRev, busRev + 2 * bloc, 0.f);
         std::fill(busDel, busDel + 2 * bloc, 0.f);
+        std::fill(busClic, busClic + 2 * bloc, 0.f);
         mixer(o, busRev, busDel, bloc, fs);
         if (!sansEffets) {
             reverbe.traiter(busRev, o, bloc, fx[REV_TAILLE].load(), fx[REV_AMORTI].load());
             traiterDelai(o, bloc, spt);
         }
+        if (!sansEffets && soloExport < 0) looper.traiter(o, fait + bloc <= ENTREE_MAX ? busEntree + 2 * fait : nullptr, bloc, fs, lecture, barreIci);
+        barreIci = false;
+        for (int i = 0; i < 2 * bloc; ++i) o[i] += busClic[i];
         if (pos) {
             double avant = *pos;
             *pos += bloc / spt;

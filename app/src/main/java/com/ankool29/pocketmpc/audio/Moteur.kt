@@ -70,6 +70,33 @@ object Moteur {
     external fun decompte(temps: Int, bpm: Float)
     external fun decompteRestant(): Int
     external fun decompteFini(): Boolean
+
+    // Looper : 4 boucles. États : 8 valeurs par boucle (état, position 0..1, secondes, mesures, version, annulable, écriture, tempo de la prise).
+    const val BOUCLE_VIDE = 0
+    const val BOUCLE_ARMEE = 1
+    const val BOUCLE_PRISE = 2
+    const val BOUCLE_LECTURE = 3
+    const val BOUCLE_DUB = 4
+    const val BOUCLE_ARRET = 5
+    const val BOUCLE_PAUSE = 6 // repart au PLAY
+    const val CMD_FIN_PRISE = 2
+    const val CMD_JOUER = 3
+    const val CMD_ARRETER = 4
+    const val CMD_FIN_DUB = 6
+    external fun looperArmer(i: Int, mesures: Int, entree: Boolean): Boolean
+    /** Peut attendre la fin d'une écriture : à appeler hors du fil d'interface (comme looperAnnuler, looperVider et looperCharger). */
+    external fun looperDub(i: Int, entree: Boolean): Boolean
+    external fun looperAnnuler(i: Int): Boolean
+    external fun looperCommande(i: Int, commande: Int)
+    external fun looperVider(i: Int)
+    external fun looperVolume(i: Int, v: Float)
+    external fun looperRetard(ms: Float)
+    external fun looperEtats(): FloatArray
+    external fun looperApercu(i: Int, n: Int): FloatArray
+    external fun looperLire(i: Int): FloatArray
+    external fun looperCharger(i: Int, donnees: FloatArray, mesures: Int, bpm: Float, joue: Boolean)
+    /** Entendre l'entrée audio (sinon elle ne sert qu'au looper). */
+    external fun monitorAudible(oui: Boolean)
     external fun resampleEtat(): FloatArray
     external fun resampleLire(): FloatArray
     /** Retour d'entrée : son stéréo entrelacé envoyé vers la sortie. */

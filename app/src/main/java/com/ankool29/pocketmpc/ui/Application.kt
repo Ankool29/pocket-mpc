@@ -128,7 +128,7 @@ import kotlin.math.roundToInt
 /** Pages de l'application. */
 enum class Page(val titre: String) {
     PRINCIPALE(""), PADS("Pads"), TEMPO("Tempo"), PAD_EDIT("Pad Edit"), CHOP("Chop"),
-    PAD_MIX("Pad Mix"), MOD("Mod"), FX("FX"), EDIT("Édit"), BROWSER("Browser"), MUTE("Mute"), SEQUENCES("Séquences"), GRILLE("Séquenceur"), MIXER("Mixer"), SAMPLER("Sampler"), SYNTH("Synth"), PROJETS("Projets"),
+    PAD_MIX("Pad Mix"), MOD("Mod"), FX("FX"), EDIT("Édit"), BROWSER("Browser"), MUTE("Mute"), SEQUENCES("Séquences"), GRILLE("Séquenceur"), MIXER("Mixer"), SAMPLER("Sampler"), LOOPER("Looper"), SYNTH("Synth"), PROJETS("Projets"),
 }
 
 class EtatUi {
@@ -196,6 +196,7 @@ fun Application(projet: Projet) {
             etat.posAbs = pos[5]
             etat.origine = pos.getOrElse(6) { 0L }
             if (n++ % 40 == 0) etat.latence = Moteur.latenceMs()
+            if (n % 20 == 0) launch { projet.suivreBoucles() } // une boucle terminée est gardée dans le projet
             if (n % 1200 == 0) launch { projet.enregistrerEnFond() } // toutes les 30 s
             val niv = Moteur.niveaux()
             for (t in niv.indices) etat.vu[t] = maxOf(niv[t], etat.vu[t] * 0.85f)
@@ -254,6 +255,7 @@ fun Application(projet: Projet) {
             Page.PRINCIPALE -> PagePrincipale(projet, etat)
             Page.PADS -> PagePads(projet, etat)
             Page.GRILLE -> PageSequenceurOxi(projet, etat)
+            Page.LOOPER -> PageLooper(projet, etat)
             else -> PageSecondaire(projet, etat, bibliotheque)
         }
     }
@@ -309,6 +311,7 @@ internal fun MenuLateral(projet: Projet, etat: EtatUi, aller: (Page) -> Unit) {
             Titre("Sons")
             Entree("⌕", "Browser", "Charger un son dans le pad", Page.BROWSER)
             Entree("●", "Sampler", "Enregistrer au micro ou en USB", Page.SAMPLER)
+            Entree("↻", "Looper", "4 boucles à superposer en direct", Page.LOOPER)
             Titre("Fichiers")
             Entree("☰", "Projets", "Nouveau, ouvrir, enregistrer", Page.PROJETS)
         }

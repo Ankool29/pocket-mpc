@@ -209,6 +209,7 @@ class Projet(private val ctx: Context) {
         const val PADS_PAR_TRACK = 64
         const val NB_PADS = NB_TRACKS * PADS_PAR_TRACK
         const val NB_SEQ = 8
+        const val NB_BOUCLES = 4
         val NOMS_KIT = listOf(
             "Grosse caisse", "Caisse claire", "Charley fermé", "Charley ouvert",
             "Clap", "Tom grave", "Tom médium", "Tom aigu",
@@ -247,6 +248,36 @@ class Projet(private val ctx: Context) {
     fun signalerAutomation() { versionSeq++ }
 
     // ---------- Séquences ----------
+
+    /** Boucles du looper : fichier du son (nul : vide) et volume. Le reste vit dans le moteur. */
+    class BoucleInfo { @Volatile var fichier: String? = null; var volume by mutableStateOf(1f); internal var version = -1 }
+    val boucles = List(NB_BOUCLES) { BoucleInfo() }
+    @Volatile private var suiviBoucles = false
+
+    /** Enregistre dans le projet les boucles qui viennent de changer. */
+    suspend fun suivreBoucles() {
+        if (!pret || gele || suiviBoucles) return
+        suiviBoucles = true
+        try {
+            val e = Moteur.looperEtats()
+            for ((i, b) in boucles.withIndex()) {
+                val etat = e[8 * i].toInt()
+                val version = e[8 * i + 4].toInt()
+                if (etat == Moteur.BOUCLE_VIDE) { b.fichier = null; b.version = version; continue }
+                if (etat == Moteur.BOUCLE_ARMEE || etat == Moteur.BOUCLE_PRISE || e[8 * i + 6] > 0.5f || version == b.version) continue
+                withContext(Dispatchers.IO) {
+                    val d = Moteur.looperLire(i)
+                    if (d.isNotEmpty() && !gele) {
+                        val f = File(dossierSons, UUID.randomUUID().toString() + ".f32")
+                        runCatching { ecrireF32(f, d) }.onSuccess { b.fichier = f.name; b.version = version }
+                    }
+                }
+            }
+        } finally { suiviBoucles = false }
+    }
+
+    /** Copie une boucle dans le premier pad vide de la track active. Renvoie le pad, ou -1 s'il n'y en a pas. */
+    fun padLibre(): Int = if (tracks[trackActive].type != 0) -1 else (0 until PADS_PAR_TRACK).map { trackActive * PADS_PAR_TRACK + it }.firstOrNull { pads[it].source == null } ?: -1
 
     val sequences = List(NB_SEQ) { Sequenceur() }
     var seqCourante by mutableIntStateOf(0)
@@ -711,8 +742,11 @@ class Projet(private val ctx: Context) {
                     .put("jeu", JSONObject().put("accords", t.accords).put("type", t.typeAccord).put("renv", t.renversement).put("arp", t.arp).put("mode", t.arpMode).put("grille", t.arpGrille).put("oct", t.arpOctaves).put("duree", t.arpDuree.toDouble()).put("latch", t.arpLatch)).put("inserts", JSONArray().also { ia ->
                         for (ins in t.inserts) ia.put(JSONObject().put("type", ins.type).put("actif", ins.actif).put("p", JSONArray().also { pa -> ins.p.forEach { pa.put(it.toDouble()) } }))
                     }))
-                }).put("song", so).put("songBoucle", boucleSong).put("changement", changement).put("fx", effets).put("mod", Mod.versJson(mod)).put("modExtra", Mod.extraVersJson(this)).toString()
-        val utilises = pads.flatMap { listOf(it.source) + it.couches }.filterNotNull().filter { it.startsWith("fichier:") }.map { it.split(":")[1] }.toSet()
+                }).put("song", so).put("songBoucle", boucleSong).put("changement", changement).put("fx", effets).put("mod", Mod.versJson(mod)).put("modExtra", Mod.extraVersJson(this)).put("looper", JSONArray().also { a ->
+                    val e = Moteur.looperEtats()
+                    boucles.forEachIndexed { i, b -> a.put(JSONObject().put("fichier", b.fichier ?: "").put("volume", b.volume.toDouble()).put("mesures", e[8 * i + 3].toInt()).put("bpm", e[8 * i + 7].toDouble()).put("joue", e[8 * i].toInt() != Moteur.BOUCLE_ARRET)) }
+                }).toString()
+        val utilises = pads.flatMap { listOf(it.source) + it.couches }.filterNotNull().filter { it.startsWith("fichier:") }.map { it.split(":")[1] }.toSet() + boucles.mapNotNull { it.fichier }
         return texte to utilises
     }
 
@@ -725,7 +759,9 @@ class Projet(private val ctx: Context) {
         if (fichier.exists()) fichier.renameTo(secours)
         if (!tmp.renameTo(fichier)) { tmp.copyTo(fichier, true); tmp.delete() }
         dernierEcrit = texte
-        if (chargeOk) dossierSons.listFiles()?.forEach { if (it.name !in utilises) it.delete() }
+        // Un son tout juste écrit n'est peut-être pas encore dans la photo du projet : on ne supprime que les plus vieux
+        val limite = System.currentTimeMillis() - 120_000
+        if (chargeOk) dossierSons.listFiles()?.forEach { if (it.name !in utilises && it.lastModified() < limite) it.delete() }
     }
 
     fun enregistrer() {
@@ -858,6 +894,20 @@ class Projet(private val ctx: Context) {
         }
         json.optJSONArray("mod")?.let { Mod.depuisJson(it, mod) }
         json.optJSONObject("modExtra")?.let { Mod.extraDepuisJson(this, it) }
+        json.optJSONArray("looper")?.let { a ->
+            for (i in 0 until minOf(a.length(), NB_BOUCLES)) {
+                val o = a.getJSONObject(i)
+                val b = boucles[i]
+                b.volume = o.optDouble("volume", 1.0).toFloat()
+                Moteur.looperVolume(i, b.volume)
+                val f = o.optString("fichier").takeIf { it.isNotEmpty() }?.let { File(dossierSons, it) }
+                if (f != null && f.exists()) {
+                    Moteur.looperCharger(i, lireF32(f), o.optInt("mesures"), o.optDouble("bpm", 120.0).toFloat(), o.optBoolean("joue", true))
+                    b.fichier = f.name
+                    b.version = Moteur.looperEtats()[8 * i + 4].toInt()
+                }
+            }
+        }
         boucleSong = json.optInt("songBoucle", -1)
         changement = json.optInt("changement", 0).coerceIn(0, 2)
         json.optJSONObject("fx")?.let { e ->

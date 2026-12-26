@@ -122,3 +122,6 @@ Modèle tiré d'un vrai projet MPC 3.11 (assets/mpc/modele.json.gz : en-tête «
 ## Effets Airwindows (26 décembre 2026)
 Dix inserts de plus, code de Chris Johnson (MIT) dans `tiers/airwindows/` : Galactic, Chamber, MatrixVerb, Infinity, ToTape6, IronOxide5, Mackity, Density, Pressure4, ADClip7. `audioeffectx.h` est une liaison écrite pour ce projet. Pour en ajouter un : dossier + `aw_<Nom>.cc`, une ligne dans `AwIns::desc`, puis noms, réglages, départs et textes dans `Inserts` (Kotlin), dans le même ordre.
 Le dépôt MusicTribeOpenSource/0700-AAM est sous AGPL-3.0 : ne rien copier de son code propre. Idées à réécrire : looper audio, édition de samples (couper, copier, extraire, silence de zone, gain, mono).
+
+## Looper (26 décembre 2026)
+Page LOOPER (menu ☰, Sons) et `cpp/looper.h` : 4 boucles stéréo, 1/2/4/8 mesures ou libre (60 s au plus), source app (avant volume général, sans boucles ni métronome) ou entrée audio avec retard compensé. Prise calée sur la mesure suivante, ou après une mesure de décompte si rien ne tourne. Couches avec annuler/rétablir, STOP coupe, PLAY relance au début. Sauvé dans le projet, présent dans l'export WAV, absent de l'export MPC (copier la boucle dans un pad). Pas d'étirement au changement de tempo.

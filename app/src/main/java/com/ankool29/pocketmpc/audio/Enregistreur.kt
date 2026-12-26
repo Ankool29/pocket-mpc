@@ -86,7 +86,7 @@ class Enregistreur {
                 if (rec.state != AudioRecord.STATE_INITIALIZED) throw IllegalStateException("entrée audio indisponible")
                 if (entree != null) rec.setPreferredDevice(entree)
                 rec.startRecording()
-                val tampon = FloatArray(1024 * canaux)
+                val tampon = FloatArray(256 * canaux) // petits morceaux : moins de retard pour l'écoute et le looper
                 val avant = FloatArray(2 * 2048) // pré-roulement : un peu de son avant le seuil (stéréo)
                 var posAvant = 0
                 var morceaux = ArrayList<FloatArray>()
@@ -108,7 +108,7 @@ class Enregistreur {
                         pic = max(pic, max(abs(g), abs(d)))
                     }
                     if (monitoring) Moteur.monitor(st, images)
-                    crete = max(pic, crete * 0.85f)
+                    crete = max(pic, crete * 0.96f)
                     niveau = crete
                     if (demandeStop) {
                         demandeStop = false

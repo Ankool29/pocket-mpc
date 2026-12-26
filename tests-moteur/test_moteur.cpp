@@ -4,6 +4,8 @@
 #include <cstdio>
 #include <cmath>
 #include <vector>
+#include <thread>
+#include <chrono>
 #include <string>
 #include <algorithm>
 using namespace pm;
@@ -107,8 +109,8 @@ int main() {
       VERIFIER(attente == 1 && pendant == 2 && apres == 3 && d.size() >= 2 * 25600 && e > 1.0 && m.resampleEtat() == 0,
                "rééchantillonnage : états %d %d %d, %d images, énergie %.1f", attente, pendant, apres, (int)d.size() / 2, e); }
     // 11. Retour d'entrée : le son écrit ressort, sans dépasser 1
-    { Moteur m; float in[2 * 256]; for (int i = 0; i < 512; i++) in[i] = 0.5f; float b[2 * 256];
-      m.monitorEcrire(in, 256); m.rendre(b, 256, 48000.f); float c = 0; for (float x : b) c = std::max(c, std::fabs(x));
+    { Moteur m; float in[2 * 512]; for (float& x : in) x = 0.5f; float b[2 * 256]; m.monitorAudible.store(true);
+      m.monitorEcrire(in, 512); m.rendre(b, 256, 48000.f); m.rendre(b, 256, 48000.f); float c = 0; for (float x : b) c = std::max(c, std::fabs(x));
       m.rendre(b, 256, 48000.f); float c2 = 0; for (float x : b) c2 = std::max(c2, std::fabs(x));
       VERIFIER(c > 0.3f && c <= 1.f && c2 < 1e-6f, "écoute de l'entrée : crête %.3f puis %.3f", c, c2); }
 
@@ -158,6 +160,45 @@ int main() {
       Moteur m; m.definir(0, sonKit(0)); float b[2 * 256]; bool nan = false;
       for (int i = 0; i < 300; i++) { if (i % 5 == 0) { m.jouer(0, 1.f); m.reglerInsert(0, 0, i % 10 ? 0 : INS_AW + (i / 10) % NB_AW, dep[(i / 10) % NB_AW]); } m.rendre(b, 256, 48000.f); for (float x : b) nan |= !std::isfinite(x); }
       VERIFIER(!nan, "changements d'effet pendant le son"); }
+
+    // 13 ter. Looper. 1 tick = 250 images à 120 BPM ; une mesure = 384 ticks = 96000 images
+    { auto seq = [](std::vector<NoteSeq> n) { auto s = std::make_shared<Sequence>(); s->longueur = 384; s->notes = std::move(n); return s; };
+      auto att = [](Moteur& m, int t) { float b[500]; for (int i = 0; i < t; i++) m.rendre(b, 250, 48000.f); };
+      const NoteSeq n0{0, 0, 1.f, 12, -1, 0.f}, n96{96, 0, 1.f, 12, -1, 0.f};
+      { Moteur m; m.definir(0, clic()); m.definirMetronome(2); m.publierSequence(0, seq({n0, n96})); m.demarrerLecture(false);
+        att(m, 100); const bool ok = m.looperArmer(0, 1, false, 48000.f);  // armée en pleine mesure : part à la suivante
+        att(m, 768); m.publierSequence(0, seq({})); m.definirMetronome(0); att(m, 284);  // 1152 : début de mesure, la séquence est vide
+        auto t = ticksJoues(m, 400);
+        VERIFIER(ok && t == std::vector<int>({0, 96, 384}), "looper : boucle calée, sans le métronome : %s", texte(t).c_str());
+        // Couche ajoutée puis annulée, puis rétablie
+        auto L0 = m.looper.lire(0); std::thread([&] { m.looper.dub(0, false); }).join(); att(m, 1); m.jouer(0, 1.f); att(m, 20); m.looper.commande(0, Looper::C_FIN_DUB); att(m, 20);
+        auto L1 = m.looper.lire(0); bool a1 = m.looper.annuler(0); att(m, 1); auto L2 = m.looper.lire(0); bool a2 = m.looper.annuler(0); att(m, 1); auto L3 = m.looper.lire(0);
+        VERIFIER(L0.size() == 2 * 96000 && L1 != L0 && a1 && L2 == L0 && a2 && L3 == L1, "looper : couche ajoutée, annulée, rétablie (%d images)", (int)L0.size() / 2);
+        m.looper.annuler(0); att(m, 1); m.arreterLecture(); att(m, 4); auto s = ticksJoues(m, 400); m.demarrerLecture(false); auto r = ticksJoues(m, 400);
+        VERIFIER(s.empty() && r == std::vector<int>({0, 96, 384}), "looper : STOP coupe, PLAY relance au début : %s", texte(r).c_str());
+        Moteur x; x.copierDepuis(m); auto w = x.rendreHorsLigne(false, 1, 48000.f); double e = 0; for (auto v : w) e += std::abs(v);
+        VERIFIER(e > 1000, "looper : présent dans l'export WAV");
+        for (int k = 0; k < 384 * 200; k += 384) att(m, 384);
+        auto d = ticksJoues(m, 384); VERIFIER(d == std::vector<int>({80, 368}), "looper : toujours calé après 200 mesures : %s", texte(d).c_str());
+        std::thread v([&] { m.looper.vider(0); }); for (int k = 0; k < 200; k++) { att(m, 1); std::this_thread::sleep_for(std::chrono::microseconds(200)); } v.join();
+        VERIFIER(ticksJoues(m, 400).empty(), "looper : boucle effacée, silence"); }
+      { // Entrée audio en retard de 3000 images : la compensation remet le coup sur le temps ; départ après décompte
+        Moteur m; m.looper.retard.store(3000 + 512); m.definirMetronome(0); const bool ok = m.looperArmer(1, 1, true, 48000.f);
+        float in[500], b[500]; int64_t t = -1; int debut = -1; std::vector<int> joues;
+        for (int i = 0; i < 1700; i++) {
+            std::fill(in, in + 500, 0.f);
+            const float et = m.looper.etats(48000.f)[8];
+            if (debut < 0 && et == Looper::PRISE) debut = i - 1;  // la prise a commencé au bloc précédent
+            if (debut >= 0 && i == debut + 96 + 12) in[0] = in[1] = 1.f;  // joué au temps 2 (24000 images), reçu 3000 images plus tard
+            m.monitorEcrire(in, 250); m.rendre(b, 250, 48000.f);
+            float c = 0; for (float x : b) c = std::max(c, std::fabs(x));
+            if (debut >= 0 && i > debut + 384 && c > 0.2f) joues.push_back(i - debut);
+        }
+        (void)t; VERIFIER(ok && debut > 380 && joues.size() >= 1 && std::abs(joues[0] - 480) <= 2, "looper : décompte (%d ticks) puis entrée compensée : %s(attendu 480)", debut, texte(joues).c_str()); }
+      { // Prise libre : la longueur est celle entre les deux appuis
+        Moteur m; m.definir(0, clic()); m.looperArmer(2, 0, false, 48000.f); att(m, 1); m.jouer(0, 1.f); att(m, 199); m.looper.commande(2, Looper::C_FIN_PRISE); auto r = ticksJoues(m, 500);
+        VERIFIER(m.looper.lire(2).size() == 2 * 50000 && r.size() == 3 && r[1] - r[0] == 200, "looper : prise libre : %s", texte(r).c_str()); }
+    }
 
     // 14. Polysynthé analogique : accord de 4 notes, sans NaN ni saturation, voix libérées après le relâchement
     { Moteur m; m.reglerSynth(1, S_SOURCE, 4); m.reglerSynth(1, S_A_RESO, 0.9f); m.reglerSynth(1, S_A_UNI, 0.6f); m.reglerSynth(1, S_A_SUB, 0.5f);

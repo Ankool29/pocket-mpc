@@ -192,7 +192,28 @@ JNIEXPORT void JNICALL FN(resampleArmer)(JNIEnv*, jobject, jint secondes, jboole
     { auto l = gSortie.frequence(); if (l > 0) fs = (float)l; }
     gMoteur.resampleArmer((int)(secondes * fs), auPlay);
 }
-JNIEXPORT void JNICALL FN(decompte)(JNIEnv*, jobject, jint temps, jfloat bpm) { gMoteur.decompte(temps, bpm); }
+JNIEXPORT void JNICALL FN(decompte)(JNIEnv*, jobject, jint temps, jfloat bpm) { gMoteur.decompteFini(); gMoteur.decompte(temps, bpm); }
+
+// ---------- Looper ----------
+static float freqSortie() { const int f = gSortie.frequence(); return f > 0 ? (float)f : 48000.f; }
+static bool boucleValide(int i) { return i >= 0 && i < NB_BOUCLES; }
+JNIEXPORT jboolean JNICALL FN(looperArmer)(JNIEnv*, jobject, jint i, jint mesures, jboolean entree) { return gMoteur.looperArmer(i, mesures, entree, freqSortie()); }
+JNIEXPORT jboolean JNICALL FN(looperDub)(JNIEnv*, jobject, jint i, jboolean entree) { return boucleValide(i) && gMoteur.looper.dub(i, entree); }
+JNIEXPORT jboolean JNICALL FN(looperAnnuler)(JNIEnv*, jobject, jint i) { return boucleValide(i) && gMoteur.looper.annuler(i); }
+JNIEXPORT void JNICALL FN(looperCommande)(JNIEnv*, jobject, jint i, jint c) { if (boucleValide(i)) gMoteur.looper.commande(i, c); }
+JNIEXPORT void JNICALL FN(looperVider)(JNIEnv*, jobject, jint i) { if (boucleValide(i)) gMoteur.looper.vider(i); }
+JNIEXPORT void JNICALL FN(looperVolume)(JNIEnv*, jobject, jint i, jfloat v) { if (boucleValide(i)) gMoteur.looper.volume(i, v); }
+JNIEXPORT void JNICALL FN(looperRetard)(JNIEnv*, jobject, jfloat ms) { gMoteur.looper.retard.store((int)(std::max(0.f, ms) * freqSortie() / 1000.f)); }
+JNIEXPORT jfloatArray JNICALL FN(looperEtats)(JNIEnv* env, jobject) { return versJava(env, gMoteur.looper.etats(freqSortie())); }
+JNIEXPORT jfloatArray JNICALL FN(looperApercu)(JNIEnv* env, jobject, jint i, jint n) { return versJava(env, boucleValide(i) ? gMoteur.looper.apercu(i, n) : std::vector<float>()); }
+JNIEXPORT jfloatArray JNICALL FN(looperLire)(JNIEnv* env, jobject, jint i) { return versJava(env, boucleValide(i) ? gMoteur.looper.lire(i) : std::vector<float>()); }
+JNIEXPORT void JNICALL FN(looperCharger)(JNIEnv* env, jobject, jint i, jfloatArray d, jint mesures, jfloat bpm, jboolean joue) {
+    if (!boucleValide(i)) return;
+    std::vector<float> v((size_t)env->GetArrayLength(d));
+    env->GetFloatArrayRegion(d, 0, (jsize)v.size(), v.data());
+    gMoteur.looper.charger(i, std::move(v), mesures, bpm, joue);
+}
+JNIEXPORT void JNICALL FN(monitorAudible)(JNIEnv*, jobject, jboolean oui) { gMoteur.monitorAudible.store(oui); }
 JNIEXPORT jint JNICALL FN(decompteRestant)(JNIEnv*, jobject) { return gMoteur.decompteRestant(); }
 JNIEXPORT jboolean JNICALL FN(decompteFini)(JNIEnv*, jobject) { return gMoteur.decompteFini(); }
 JNIEXPORT void JNICALL FN(resampleStop)(JNIEnv*, jobject) { gMoteur.resampleStop(); }

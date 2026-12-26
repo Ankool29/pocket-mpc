@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "inserts.h"
+#include "looper.h"
 #include "synth.h"
 
 namespace pm {
@@ -224,6 +225,10 @@ public:
     void decompte(int temps, float bpm) { pousser({DECOMPTE, temps, bpm, -1.f, -1.f}); }
     int decompteRestant() const { return compteAffiche.load(); }   // temps restants avant le départ (0 = aucun)
     bool decompteFini() { return compteFini.exchange(false); }
+    Looper looper;
+    /** Arme la boucle [i] : [mesures] au tempo de la séquence, ou 0 pour une prise libre (60 s au plus). */
+    bool looperArmer(int i, int mesures, bool entree, float fs);
+    std::atomic<bool> monitorAudible{false};  // entendre l'entrée (sinon elle ne sert qu'au looper)
     void definirRepeat(int grille) { repeatGrille.store(std::max(1, grille)); }
     // Arpégiateur : les notes tenues (voies de Note Repeat) sont jouées une par une.
     // mode 0 montant, 1 descendant, 2 montant-descendant, 3 aléatoire, 4 ordre joué ; durée = part de la grille.
@@ -374,6 +379,11 @@ private:
     std::vector<float> delG, delD;
     size_t delPos = 0;
     float busRev[2 * BLOC_MAX], busDel[2 * BLOC_MAX];
+    float busClic[2 * BLOC_MAX];  // métronome et pré-écoute : entendus, jamais mis en boucle
+    static constexpr int ENTREE_MAX = 4096;
+    float busEntree[2 * ENTREE_MAX];
+    bool monAmorce = false, barreIci = false;
+    void lireEntree(int n);
     uint32_t horloge = 0;
     bool lecture = false, songActif = false, sansEffets = false;
     int seqActive = 0, etapeSong = 0, repetSong = 0, toursRestants = -1;

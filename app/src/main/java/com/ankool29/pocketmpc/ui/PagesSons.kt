@@ -154,7 +154,7 @@ internal fun PageSampler(projet: Projet, etat: EtatUi) {
     LaunchedEffect(permis, entree, resample) { if (permis && !resample) rec.ecouter(entree) else rec.arreterEcoute() }
     LaunchedEffect(gainDb) { rec.gain = Math.pow(10.0, gainDb / 20.0).toFloat() }
     LaunchedEffect(canal) { rec.canal = canal }
-    LaunchedEffect(monitoring, resample) { rec.monitoring = monitoring && !resample }
+    LaunchedEffect(monitoring, resample) { rec.monitoring = monitoring && !resample; Moteur.monitorAudible(rec.monitoring) }
     // Suivi du rééchantillonnage
     LaunchedEffect(resample) {
         while (resample) {
@@ -182,7 +182,7 @@ internal fun PageSampler(projet: Projet, etat: EtatUi) {
             delay(15)
         }
     }
-    DisposableEffect(Unit) { onDispose { Moteur.decompte(0, 120f); rec.monitoring = false; rec.arreterEcoute(); Moteur.resampleStop(); Moteur.arreterEcoute() } }
+    DisposableEffect(Unit) { onDispose { Moteur.decompte(0, 120f); rec.monitoring = false; Moteur.monitorAudible(false); rec.arreterEcoute(); Moteur.resampleStop(); Moteur.arreterEcoute() } }
     val pad = projet.padChoisi(etat)
     val seuilLin = Math.pow(10.0, seuilDb / 20.0).toFloat()
 
