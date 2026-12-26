@@ -232,6 +232,15 @@ void Moteur::reglerInsert(int t, int slot, int type, const float* p) {
         memClouds[t][slot]->init();
         cloudsIns[t][slot].store(memClouds[t][slot].get(), std::memory_order_release);
     }
+    if (type >= INS_AW && insType[t][slot].load() != type) {  // effet neuf à chaque choix ou réactivation : pas de vieille traîne
+        auto ancien = std::move(memAw[t][slot]);
+        memAw[t][slot] = std::make_shared<AwIns>(type - INS_AW);
+        awIns[t][slot].store(memAw[t][slot].get(), std::memory_order_release);
+        if (ancien) {
+            std::lock_guard<std::mutex> l(verrou);
+            retirer(std::move(ancien));  // libéré après deux passages du fil audio
+        }
+    }
     for (int k = 0; k < NB_PARAMS_INSERT; ++k) insP[t][slot][k].store(std::clamp(p[k], 0.f, 1.f));
     insType[t][slot].store(type);
 }
@@ -888,6 +897,7 @@ void Moteur::mixer(float* out, float* rev, float* del, int n, float fs) {
             ctx.ligne = ligneIns[t][k].load(std::memory_order_acquire);
             ctx.taille = TAILLE_LIGNE;
             ctx.clouds = cloudsIns[t][k].load(std::memory_order_acquire);
+            ctx.aw = awIns[t][k].load(std::memory_order_acquire);
             ctx.cles = clesPtr;
             ctx.piste = t;
             ctx.bpm = bpmIns;

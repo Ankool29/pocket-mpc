@@ -193,10 +193,10 @@ internal fun PageMixer(projet: Projet, etat: EtatUi) {
 /** Familles d'effets : nom, couleur de façade, couleur des boutons, types. */
 private val FAMILLES = listOf(
     Triple("Filtre & EQ", Color(0xFFE7EDF4) to Color(0xFF3D7EFF), listOf(1, 2)),
-    Triple("Dynamique", Color(0xFFE9F1E4) to Color(0xFF2E9E5B), listOf(3, 12, 15)),
-    Triple("Couleur", Color(0xFFF6E8DE) to Color(0xFFE06A2C), listOf(4, 5)),
+    Triple("Dynamique", Color(0xFFE9F1E4) to Color(0xFF2E9E5B), listOf(3, 25, 26, 12, 15)),
+    Triple("Couleur", Color(0xFFF6E8DE) to Color(0xFFE06A2C), listOf(4, 21, 22, 23, 24, 5)),
     Triple("Modulation", Color(0xFFEDE7F5) to Color(0xFF8A5CD6), listOf(6, 7, 8, 14)),
-    Triple("Espace", Color(0xFFE2F0EE) to Color(0xFF1F9C8F), listOf(9, 10, 11, 13)),
+    Triple("Espace", Color(0xFFE2F0EE) to Color(0xFF1F9C8F), listOf(9, 10, 11, 17, 18, 19, 20, 13)),
     Triple("Texture", Color(0xFFF3EFDF) to Color(0xFFB8901A), listOf(16)),
 )
 

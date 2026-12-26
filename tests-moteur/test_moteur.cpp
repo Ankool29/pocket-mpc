@@ -138,6 +138,27 @@ int main() {
           VERIFIER(!nan && e > 0.5 && crete <= 1.f && (!aTraine || traine > 0.01), "insert %s : énergie %.1f, traîne %.3f, crête %.2f", noms[type - INS_CHORUS], e, traine, crete);
       } }
 
+    // 13 bis. Effets Airwindows : réglages de départ de l'app puis tout à fond, changement d'effet pendant le son
+    { const char* noms[NB_AW] = {"galactique", "chambre", "matrice", "infinie", "bande studio", "bande vintage", "console", "densité", "pression", "écrêteur"};
+      const float dep[NB_AW][6] = {{.5f,.5f,.5f,1,.35f,0}, {.35f,.35f,.5f,.5f,.35f,0}, {1,.3f,.5f,.5f,.2f,.35f}, {1,.3f,.5f,.3f,0,0}, {.5f,.5f,.5f,.3f,.5f,1},
+                                   {.5f,.562341f,.562341f,.3f,.5f,1}, {.1f,1,0,0,0,0}, {.4f,0,1,1,0,0}, {.4f,.2f,1,1,0,0}, {.3f,.5f,.5f,0,0,0}};
+      for (int a = 0; a < NB_AW; ++a) for (int fond = 0; fond < 2; ++fond) {
+          Moteur m; m.definir(0, sonKit(0)); m.definir(1, sonKit(1));
+          float p[6]; for (int k = 0; k < 6; ++k) p[k] = fond ? 1.f : dep[a][k];
+          if (fond && a == 9) p[3] = 0.f;  // mode d'écoute normal
+          m.reglerInsert(0, 0, INS_AW + a, p);
+          float b[2 * 256]; double e = 0, traine = 0; float crete = 0; bool nan = false;
+          for (int i = 0; i < 750; i++) {
+              if (i % 94 == 0 && i < 300) { m.jouer(0, 1.f); m.jouer(1, 1.f); }
+              m.rendre(b, 256, 48000.f);
+              for (float x : b) { if (!std::isfinite(x)) nan = true; e += x * x; crete = std::max(crete, std::fabs(x)); if (i > 450) traine += x * x; }
+          }
+          VERIFIER(!nan && e > 0.5 && crete <= 1.f && (a > 3 || fond || traine > 0.01), "%s (%s) : énergie %.1f, traîne %.3f, crête %.2f", noms[a], fond ? "à fond" : "départ", e, traine, crete);
+      }
+      Moteur m; m.definir(0, sonKit(0)); float b[2 * 256]; bool nan = false;
+      for (int i = 0; i < 300; i++) { if (i % 5 == 0) { m.jouer(0, 1.f); m.reglerInsert(0, 0, i % 10 ? 0 : INS_AW + (i / 10) % NB_AW, dep[(i / 10) % NB_AW]); } m.rendre(b, 256, 48000.f); for (float x : b) nan |= !std::isfinite(x); }
+      VERIFIER(!nan, "changements d'effet pendant le son"); }
+
     // 14. Polysynthé analogique : accord de 4 notes, sans NaN ni saturation, voix libérées après le relâchement
     { Moteur m; m.reglerSynth(1, S_SOURCE, 4); m.reglerSynth(1, S_A_RESO, 0.9f); m.reglerSynth(1, S_A_UNI, 0.6f); m.reglerSynth(1, S_A_SUB, 0.5f);
       float b[2 * 256]; double e = 0; float crete = 0; bool nan = false;

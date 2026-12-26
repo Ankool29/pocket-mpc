@@ -4,13 +4,16 @@
 #pragma once
 #include <algorithm>
 #include <cmath>
+#include "airwindows_ins.h"
 #include "clouds_ins.h"
 
 namespace pm {
 
 enum TypeInsert { INS_AUCUN = 0, INS_FILTRE, INS_EQ, INS_COMPRESSEUR, INS_SATURATION, INS_BITCRUSHER,
                   INS_CHORUS, INS_FLANGER, INS_PHASER, INS_DELAI, INS_BANDE, INS_PLAQUE, INS_TRANSITOIRES, INS_STEREO,
-                  INS_TREMOLO, INS_SIDECHAIN, INS_GRANULAIRE, NB_TYPES_INSERT };
+                  INS_TREMOLO, INS_SIDECHAIN, INS_GRANULAIRE,
+                  INS_AW,  // premier des dix effets Airwindows (ordre de AwIns::desc)
+                  NB_TYPES_INSERT = INS_AW + NB_AW };
 constexpr int NB_PARAMS_INSERT = 6;
 constexpr int TAILLE_LIGNE = 2 * 96000;  // mémoire d'un insert à retard (2 s stéréo à 48 kHz)
 constexpr float PI_F = 3.14159265f;
@@ -24,6 +27,7 @@ struct CtxInsert {
     float* ligne = nullptr;
     int taille = 0;
     CloudsIns* clouds = nullptr;
+    AwIns* aw = nullptr;
     const float* const* cles = nullptr;
     int piste = 0;
     float bpm = 120.f;
@@ -395,6 +399,7 @@ inline void traiterInsert(EtatInsert& e, int type, const float* p, float* buf, i
             if (ctx.clouds) ctx.clouds->traiter(p, buf, n);
             break;
         default:
+            if (type >= INS_AW && ctx.aw && ctx.aw->index == type - INS_AW) ctx.aw->traiter(p, buf, n, fs);
             break;
     }
 }

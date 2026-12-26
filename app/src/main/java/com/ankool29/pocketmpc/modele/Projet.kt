@@ -38,6 +38,8 @@ object Inserts {
     val NOMS = listOf(
         "Aucun", "Filtre", "EQ 3 bandes", "Compresseur", "Saturation", "Bitcrusher",
         "Chorus", "Flanger", "Phaser", "Délai tempo", "Délai bande", "Réverbe plaque", "Transitoires", "Stéréo", "Trémolo / Auto-pan", "Sidechain", "Nuages (granulaire)",
+        // Dix effets Airwindows (même ordre que AwIns dans le moteur)
+        "Réverbe galactique", "Réverbe chambre", "Réverbe matrice", "Réverbe infinie", "Bande studio", "Bande vintage", "Préampli console", "Densité", "Compresseur doux", "Écrêteur",
     )
     /** Noms des 6 paramètres ; un nom vide = paramètre non utilisé (caché). */
     val PARAMS = listOf(
@@ -58,6 +60,16 @@ object Inserts {
         listOf("Vitesse", "Profondeur", "Forme", "Mode", "", ""),
         listOf("Source", "Seuil", "Profondeur", "Relâche", "", ""),
         listOf("Position", "Taille", "Hauteur", "Densité", "Texture", "Mélange"),
+        listOf("Renouveler", "Brillance", "Désaccord", "Grandeur", "Mélange", ""),
+        listOf("Grandeur", "Longueur", "Clarté", "Noirceur", "Mélange", ""),
+        listOf("Filtre", "Amorti", "Taille", "Couleur", "Vibrato", "Mélange"),
+        listOf("Filtre", "Amorti", "Taille", "Mélange", "", ""),
+        listOf("Entrée", "Douceur", "Tête grave", "Flutter", "Sortie", "Mélange"),
+        listOf("Entrée", "Aigus", "Graves", "Flutter", "Sortie", "Mélange"),
+        listOf("Entrée", "Sortie", "", "", "", ""),
+        listOf("Densité", "Coupe-bas", "Sortie", "Mélange", "", ""),
+        listOf("Pression", "Vitesse", "Caractère", "Sortie", "", ""),
+        listOf("Boost", "Douceur", "Graves", "Écoute", "", ""),
     )
     val DEFAUTS = listOf(
         listOf(0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f),
@@ -77,6 +89,16 @@ object Inserts {
         listOf(5 / 12f, 0.6f, 0.2f, 0f, 0.5f, 0.5f),
         listOf(0f, 0.6f, 0.7f, 0.25f, 0.5f, 0.5f),
         listOf(0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f),
+        listOf(0.5f, 0.5f, 0.5f, 1f, 0.35f, 0.5f),
+        listOf(0.35f, 0.35f, 0.5f, 0.5f, 0.35f, 0.5f),
+        listOf(1f, 0.3f, 0.5f, 0.5f, 0.2f, 0.35f),
+        listOf(1f, 0.3f, 0.5f, 0.3f, 0.5f, 0.5f),
+        listOf(0.5f, 0.5f, 0.5f, 0.3f, 0.5f, 1f),
+        listOf(0.5f, 0.562341f, 0.562341f, 0.3f, 0.5f, 1f),
+        listOf(0.1f, 1f, 0.5f, 0.5f, 0.5f, 0.5f),
+        listOf(0.4f, 0f, 1f, 1f, 0.5f, 0.5f),
+        listOf(0.4f, 0.2f, 1f, 1f, 0.5f, 0.5f),
+        listOf(0.3f, 0.5f, 0.5f, 0f, 0.5f, 0.5f),
     )
     private val DIVS = listOf("1/32", "1/16T", "1/16", "1/8T", "1/16.", "1/8", "1/4T", "1/8.", "1/4", "1/2T", "1/4.", "1/2", "1 mesure")
     private fun div(v: Float) = DIVS[(v * (DIVS.size - 1) + 0.5f).toInt().coerceIn(0, DIVS.lastIndex)]
@@ -123,6 +145,12 @@ object Inserts {
             14 -> when (k) { 0 -> div(v); 2 -> if (v < 0.15f) "Sinus" else if (v > 0.85f) "Carré" else pc(v); 3 -> if (v < 0.5f) "Trémolo" else "Auto-pan"; else -> pc(v) }
             15 -> when (k) { 0 -> "Track ${(v * 7 + 0.5f).toInt() + 1}"; 1 -> db(-50f + 50f * v); 3 -> "${(30 + 770 * v).roundToInt()} ms"; else -> pc(v) }
             16 -> when (k) { 2 -> "%+.1f dt".format((v - 0.5f) * 48f); else -> pc(v) }
+            21 -> if (k == 0 || k == 4) db((v - 0.5f) * 24f) else pc(v)
+            22 -> when (k) { 0, 4 -> db(36f * v - 18f); 1, 2 -> "%.0f ips".format(148.5f * v * v * v * v + 1.5f); else -> pc(v) }
+            24 -> if (k == 0) "%+.1f".format(5f * v - 1f) else pc(v)
+            25 -> if (k == 2) "%+d".format(((v - 0.5f) * 200).roundToInt()) else pc(v)
+            26 -> when (k) { 0 -> db(18f * v); 3 -> listOf("Normal", "Atténué", "Écrêtage seul")[(v * 2.999f).toInt().coerceIn(0, 2)]; else -> pc(v) }
+            17, 18, 19, 20, 23 -> pc(v)
             else -> ""
         }
     }

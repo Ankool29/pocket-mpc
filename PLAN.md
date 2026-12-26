@@ -118,3 +118,7 @@ Source « Analogique » des tracks keygroup (code maison) : 8 voix, 2 oscillateu
 Modèle tiré d'un vrai projet MPC 3.11 (assets/mpc/modele.json.gz : en-tête « ACVS », JSON compressé gzip, 960 pulsations par noire).
 - Projet : tracks drum → programmes de batterie 128 pads (sons des pads rendus avec leurs réglages) + notes (note = noteForPad, vélocité, durée, probabilité, ratchet) ; tracks keygroup → pistes audio, rendu d'une track seule sur la 2e boucle de chaque séquence. Limites : rangées OXI de longueurs différentes, Song, effets d'insert des tracks drum (rendus dans les sons des pads seulement pour les envois), automations.
 - Kit : .xpm XML (format MPC 2.x, relu par la MPC 3.x) + WAV dans le même dossier.
+
+## Effets Airwindows (26 décembre 2026)
+Dix inserts de plus, code de Chris Johnson (MIT) dans `tiers/airwindows/` : Galactic, Chamber, MatrixVerb, Infinity, ToTape6, IronOxide5, Mackity, Density, Pressure4, ADClip7. `audioeffectx.h` est une liaison écrite pour ce projet. Pour en ajouter un : dossier + `aw_<Nom>.cc`, une ligne dans `AwIns::desc`, puis noms, réglages, départs et textes dans `Inserts` (Kotlin), dans le même ordre.
+Le dépôt MusicTribeOpenSource/0700-AAM est sous AGPL-3.0 : ne rien copier de son code propre. Idées à réécrire : looper audio, édition de samples (couper, copier, extraire, silence de zone, gain, mono).

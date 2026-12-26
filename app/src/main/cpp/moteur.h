@@ -352,6 +352,8 @@ private:
     std::atomic<float> insP[NB_TRACKS][NB_INSERTS][NB_PARAMS_INSERT];
     std::unique_ptr<float[]> memIns[NB_TRACKS][NB_INSERTS];
     std::atomic<float*> ligneIns[NB_TRACKS][NB_INSERTS] = {};
+    std::shared_ptr<AwIns> memAw[NB_TRACKS][NB_INSERTS];
+    std::atomic<AwIns*> awIns[NB_TRACKS][NB_INSERTS] = {};
     std::unique_ptr<CloudsIns> memClouds[NB_TRACKS][NB_INSERTS];
     std::atomic<CloudsIns*> cloudsIns[NB_TRACKS][NB_INSERTS] = {};
     float cles[NB_TRACKS][BLOC_MAX];  // niveau de chaque track avant ses inserts (sidechain)
